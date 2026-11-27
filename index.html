@@ -61,7 +61,26 @@ header {
 }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; letter-spacing: .02em; white-space: nowrap; }
 .brand svg { width: 22px; height: 22px; }
-.mapname { min-width: 0; flex: 1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapname {
+  min-width: 0; flex: 1; display: flex; align-items: center; gap: 4px; justify-content: flex-start;
+  border: 0; background: transparent; padding: 6px 8px; margin-left: -4px; border-radius: 8px; cursor: pointer; color: var(--fg); text-align: left;
+}
+.mapname:hover { background: var(--bg); }
+.mapname span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapname svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
+
+.maplist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mapitem { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.mapitem.current { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.mapitem .top { display: flex; align-items: stretch; }
+.mapopen { flex: 1; min-width: 0; border: 0; background: transparent; text-align: left; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; border-radius: 12px; }
+.mapopen .mt { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapopen .mm { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mapmore { flex: none; width: 48px; border: 0; background: transparent; cursor: pointer; color: var(--muted); border-radius: 12px; font-size: 18px; }
+.mapmore:hover, .mapopen:hover { background: var(--bg); }
+.mapacts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 0 12px 12px; }
+.empty { color: var(--muted); font-size: 13px; padding: 12px 4px; }
+#mapsSearch { flex: 1; min-width: 140px; height: 38px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); padding: 0 12px; font: inherit; }
 .status { font-size: 12px; color: var(--muted); white-space: nowrap; display: flex; align-items: center; gap: 6px; }
 .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #2FA36B; }
 .status.err::before { background: var(--danger); }
@@ -156,7 +175,10 @@ header {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="19" cy="5" r="2.2"/><circle cx="19" cy="19" r="2.2"/><path d="M9 11c4-1 5-5 8-5.5M9 13c4 1 5 5 8 5.5"/></svg>
     <span>えだノート</span>
   </div>
-  <div class="mapname" id="mapname"></div>
+  <button class="mapname" id="mapsBtn" title="マップ一覧" aria-label="マップ一覧を開く">
+    <span id="mapname"></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+  </button>
   <div class="status" id="status">この端末に保存</div>
   <button class="iconbtn" id="menuBtn" aria-label="メニュー">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -206,7 +228,8 @@ header {
       <h3>書き出し</h3>
       <p>マップはこのブラウザにだけ保存されます。PC とスマホの間で移すときは、ここでデータをコピーし、もう一方の端末の「読み込み」に貼り付けてください。</p>
       <div class="row">
-        <button class="btn primary" id="copyJson">データをコピー</button>
+        <button class="btn primary" id="copyJson">このマップをコピー</button>
+        <button class="btn" id="copyAll">すべてのマップをコピー</button>
         <button class="btn" id="copyOutline">箇条書きでコピー</button>
         <span class="msg" id="copyMsg"></span>
       </div>
@@ -215,26 +238,13 @@ header {
 
     <section>
       <h3>読み込み</h3>
-      <p>コピーしたデータを貼り付けるか、保存した .json ファイルを選びます。今のマップは置き換わります（「戻す」で元に戻せます）。</p>
+      <p>コピーしたデータを貼り付けるか、保存した .json ファイルを選びます。新しいマップとして追加されるので、今あるマップは消えません。</p>
       <textarea id="importBox" placeholder='{"v":1,"root":{...}} を貼り付け' aria-label="読み込むデータ"></textarea>
       <div class="row" style="margin-top:8px">
         <button class="btn primary" id="doImport">読み込む</button>
         <label class="btn" for="importFile">ファイルを選ぶ</label>
         <input type="file" id="importFile" accept=".json,.txt,application/json" hidden>
         <span class="msg" id="importMsg"></span>
-      </div>
-    </section>
-
-    <section>
-      <h3>新しいマップ</h3>
-      <div class="row" id="newRow">
-        <button class="btn" id="newMap">白紙から始める</button>
-        <button class="btn" id="sampleMap">使い方マップを開く</button>
-      </div>
-      <div class="row" id="newConfirm" hidden>
-        <span class="msg">今のマップは消えます。必要なら先に書き出してください。</span>
-        <button class="btn danger" id="newYes">消して始める</button>
-        <button class="btn" id="newNo">やめる</button>
       </div>
     </section>
 
@@ -254,18 +264,38 @@ header {
   </div>
 </div>
 
+<div class="sheet-back" id="mapsBack" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mapsTitle">
+    <div class="sheet-head">
+      <h2 id="mapsTitle">マップ一覧</h2>
+      <button class="btn" id="mapsClose">閉じる</button>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="mapsNew">＋ 新しいマップ</button>
+      <input type="search" id="mapsSearch" placeholder="マップを検索" aria-label="マップを検索">
+    </div>
+    <ul class="maplist" id="mapList"></ul>
+    <div class="row">
+      <button class="btn" id="mapsSample">使い方マップを追加</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (() => {
   'use strict';
   const $ = (s) => document.querySelector(s);
   const svg = $('#canvas'), vp = $('#vp'), world = $('#world'), fx = $('#fx'), stage = $('#stage');
   const ed = $('#editor');
-  const KEY = 'edanote.v1';
+  const OLD_KEY = 'edanote.v1';          // v1: single map (kept untouched as a safety copy)
+  const IDX_KEY = 'edanote.maps';        // v2: { v: 2, current, list: [{ id, title, count, updated }] }
+  const MAP_PREFIX = 'edanote.map.';     // v2: one key per map, value { v: 1, root }
   const PALETTE = ['#E5484D', '#F2A23A', '#30A46C', '#12A594', '#0090FF', '#5B5BD6', '#8E4EC6', '#D6409F'];
   const FAM = getComputedStyle(document.documentElement).getPropertyValue('--font');
   const GAP_H = 46, GAP_V = 12, GAP_V_ROOT = 22;
 
   let doc, sel = null, editing = null, editOld = '';
+  let maps = { v: 2, current: null, list: [] };
   let view = { x: 0, y: 0, k: 1 };
   const idx = new Map();      // id -> {n, p, d}
   const L = new Map();        // id -> layout box
@@ -304,30 +334,76 @@ header {
 
   // ---------- storage + history ----------
   const statusEl = $('#status');
-  function save() {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(doc));
-      statusEl.textContent = 'この端末に保存済み'; statusEl.classList.remove('err');
-    } catch (e) {
+  const sget = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const sdel = (k) => { try { localStorage.removeItem(k); } catch (e) {} };
+  function setStatus(ok) {
+    if (ok) { statusEl.textContent = 'この端末に保存済み'; statusEl.classList.remove('err'); statusEl.title = ''; }
+    else {
       statusEl.textContent = '保存できません'; statusEl.classList.add('err');
-      statusEl.title = 'ブラウザの保存が無効です。メニューから書き出してください。';
+      statusEl.title = 'ブラウザの保存が無効か、容量がいっぱいです。メニューから書き出してください。';
     }
   }
-  function load() {
+  const metaOf = (d) => ({ title: (d.root.text.split('\n')[0].trim() || '無題').slice(0, 80), count: count(d.root) + 1 });
+  function readMap(id) {
     try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) { const d = JSON.parse(raw); if (valid(d)) { normalize(d.root); return d; } }
+      const d = JSON.parse(sget(MAP_PREFIX + id));
+      if (valid(d)) { normalize(d.root); return d; }
     } catch (e) {}
-    return sample();
+    return null;
   }
-  function commit() {
+  function writeMap(id, d) {
+    localStorage.setItem(MAP_PREFIX + id, JSON.stringify(d));
+  }
+  function saveIndex() {
+    try { localStorage.setItem(IDX_KEY, JSON.stringify(maps)); return true; } catch (e) { return false; }
+  }
+  function save() {
+    try {
+      writeMap(maps.current, doc);
+      const m = maps.list.find((x) => x.id === maps.current);
+      if (m) Object.assign(m, metaOf(doc), { updated: Date.now() });
+      setStatus(saveIndex());
+    } catch (e) { setStatus(false); }
+  }
+  // Load the map index; migrate a v1 single map into the first v2 map.
+  function loadIndex() {
+    try {
+      const ix = JSON.parse(sget(IDX_KEY));
+      if (ix && Array.isArray(ix.list)) {
+        maps = { v: 2, current: ix.current, list: ix.list.filter((m) => m && m.id && sget(MAP_PREFIX + m.id)) };
+      }
+    } catch (e) {}
+    if (maps.list.length) return;
+    let first = null;
+    try { const old = JSON.parse(sget(OLD_KEY)); if (valid(old)) { normalize(old.root); first = { v: 1, root: old.root }; } } catch (e) {}
+    addMap(first || sample(), false);
+  }
+  function addMap(d, open = true) {
+    const id = uid();
+    const entry = Object.assign({ id, updated: Date.now() }, metaOf(d));
+    maps.list.push(entry);
+    try { writeMap(id, d); setStatus(saveIndex()); } catch (e) { setStatus(false); }
+    if (open) openMap(id, d); else if (!maps.current) maps.current = id;
+    return id;
+  }
+  function openMap(id, preloaded) {
+    if (editing) commitEdit(true);
+    const d = preloaded || readMap(id);
+    if (!d) return false;
+    maps.current = id; saveIndex();
+    doc = d; sel = null; hist = []; hIdx = -1;
+    pushHist(); render(); fit();
+    return true;
+  }
+  function pushHist() {
     const s = JSON.stringify(doc);
-    if (hist[hIdx] === s) return;
+    if (hist[hIdx] === s) return false;
     hist = hist.slice(0, hIdx + 1); hist.push(s);
     if (hist.length > 200) hist.shift();
     hIdx = hist.length - 1;
-    save();
+    return true;
   }
+  function commit() { if (pushHist()) save(); }
   function restore(i) {
     hIdx = i; doc = JSON.parse(hist[hIdx]); reindex();
     if (sel && !idx.has(sel)) sel = null;
@@ -737,7 +813,7 @@ header {
   }
 
   document.addEventListener('keydown', (e) => {
-    if (editing || !$('#sheetBack').hidden) return;
+    if (editing || !$('#sheetBack').hidden || !$('#mapsBack').hidden) return;
     if (e.target.closest && e.target.closest('textarea,input')) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
@@ -800,12 +876,16 @@ header {
 
   // ---------- menu sheet ----------
   const back = $('#sheetBack');
-  const openSheet = () => { if (editing) commitEdit(true); closeColor(); back.hidden = false; $('#newConfirm').hidden = true; $('#newRow').hidden = false; $('#copyMsg').textContent = ''; $('#importMsg').textContent = ''; };
+  const openSheet = () => { if (editing) commitEdit(true); closeColor(); back.hidden = false; $('#copyMsg').textContent = ''; $('#importMsg').textContent = ''; $('#exportBox').hidden = true; };
   const closeSheet = () => { back.hidden = true; };
   $('#menuBtn').onclick = openSheet;
   $('#sheetClose').onclick = closeSheet;
   back.addEventListener('click', (e) => { if (e.target === back) closeSheet(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !back.hidden) closeSheet(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!back.hidden) closeSheet();
+    if (!mapsBack.hidden) closeMaps();
+  });
 
   function outline(n, d = 0) { return '  '.repeat(d) + '- ' + n.text.replace(/\n/g, ' ') + '\n' + n.children.map((c) => outline(c, d + 1)).join(''); }
   function copyText(text, label) {
@@ -816,18 +896,27 @@ header {
       navigator.clipboard.writeText(text).then(() => { msg.textContent = `${label}をコピーしました`; box.hidden = true; }, fallback);
     } catch (_) { fallback(); }
   }
-  $('#copyJson').onclick = () => copyText(JSON.stringify(doc), 'データ');
+  $('#copyJson').onclick = () => copyText(JSON.stringify(doc), 'このマップ');
+  $('#copyAll').onclick = () => {
+    const all = maps.list.map((m) => (m.id === maps.current ? doc : readMap(m.id))).filter(Boolean).map((d) => ({ root: d.root }));
+    copyText(JSON.stringify({ v: 2, maps: all }), `${all.length} 件のマップ`);
+  };
   $('#copyOutline').onclick = () => copyText(outline(doc.root), '箇条書き');
 
   function importText(text) {
     const msg = $('#importMsg');
     try {
       const d = JSON.parse(text);
-      if (!valid(d)) throw new Error('shape');
-      normalize(d.root); d.v = 1;
-      doc = d; sel = null; commit(); render(); fit();
-      msg.className = 'msg'; msg.textContent = '読み込みました';
-      setTimeout(closeSheet, 500);
+      // a single map { root } or a backup of several maps { v: 2, maps: [{ root }] }
+      const list = d && Array.isArray(d.maps) ? d.maps : [d];
+      const ok = list.filter(valid);
+      if (!ok.length) throw new Error('shape');
+      let lastId = null;
+      for (const m of ok) { normalize(m.root); lastId = addMap({ v: 1, root: m.root }, false); }
+      openMap(lastId);
+      $('#importBox').value = '';
+      msg.className = 'msg'; msg.textContent = ok.length > 1 ? `${ok.length} 件のマップを追加しました` : 'マップを追加しました';
+      setTimeout(closeSheet, 700);
     } catch (_) {
       msg.className = 'msg err'; msg.textContent = 'えだノートのデータとして読めませんでした。コピーした文字をすべて貼り付けてください。';
     }
@@ -840,20 +929,78 @@ header {
     r.readAsText(file); e.target.value = '';
   });
 
-  let pendingNew = null;
-  const askNew = (fn) => { pendingNew = fn; $('#newRow').hidden = true; $('#newConfirm').hidden = false; };
-  $('#newMap').onclick = () => askNew(blank);
-  $('#sampleMap').onclick = () => askNew(sample);
-  $('#newNo').onclick = () => { $('#newRow').hidden = false; $('#newConfirm').hidden = true; };
-  $('#newYes').onclick = () => {
-    doc = pendingNew(); sel = doc.root.id; commit(); render(); fit(); closeSheet();
-  };
+  // ---------- map list ----------
+  const mapsBack = $('#mapsBack'), mapList = $('#mapList'), mapsSearch = $('#mapsSearch');
+  let moreId = null, confirmDel = false;
+
+  function when(t) {
+    const d = new Date(t), now = new Date();
+    const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+    if (d.toDateString() === now.toDateString()) return `今日 ${hm}`;
+    if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+  }
+  function renderMaps() {
+    const q = mapsSearch.value.trim().toLowerCase();
+    const items = maps.list.slice().sort((a, b) => b.updated - a.updated).filter((m) => !q || m.title.toLowerCase().includes(q));
+    if (!items.length) { mapList.innerHTML = `<li class="empty">${q ? '一致するマップはありません。' : 'マップがありません。「＋ 新しいマップ」で作成できます。'}</li>`; return; }
+    mapList.innerHTML = items.map((m) => {
+      const cur = m.id === maps.current, open = m.id === moreId;
+      let acts = '';
+      if (open) {
+        acts = confirmDel
+          ? `<div class="mapacts"><span class="msg">「${esc(m.title)}」を削除します。元に戻せません。</span><button class="btn danger" data-act="delyes">削除する</button><button class="btn" data-act="delno">やめる</button></div>`
+          : `<div class="mapacts"><button class="btn" data-act="dup">複製</button><button class="btn danger" data-act="del">削除</button></div>`;
+      }
+      return `<li class="mapitem${cur ? ' current' : ''}" data-mid="${m.id}"><div class="top">` +
+        `<button class="mapopen" data-act="open"><span class="mt">${esc(m.title)}</span><span class="mm">${m.count} トピック · ${when(m.updated)}${cur ? ' · 表示中' : ''}</span></button>` +
+        `<button class="mapmore" data-act="more" aria-label="${esc(m.title)} の操作" aria-expanded="${open}">⋯</button></div>${acts}</li>`;
+    }).join('');
+  }
+  function openMaps() { if (editing) commitEdit(true); closeColor(); moreId = null; confirmDel = false; mapsSearch.value = ''; renderMaps(); mapsBack.hidden = false; }
+  function closeMaps() { mapsBack.hidden = true; }
+  function deleteMap(id) {
+    sdel(MAP_PREFIX + id);
+    maps.list = maps.list.filter((m) => m.id !== id);
+    saveIndex();
+    if (id === maps.current) {
+      const next = maps.list.slice().sort((a, b) => b.updated - a.updated)[0];
+      if (next) openMap(next.id); else addMap(blank());
+    }
+  }
+  $('#mapsBtn').onclick = openMaps;
+  $('#mapsClose').onclick = closeMaps;
+  mapsBack.addEventListener('click', (e) => { if (e.target === mapsBack) closeMaps(); });
+  mapsSearch.addEventListener('input', renderMaps);
+  $('#mapsNew').onclick = () => { closeMaps(); addMap(blank()); sel = doc.root.id; render(); startEdit(doc.root.id, true); };
+  $('#mapsSample').onclick = () => { addMap(sample()); closeMaps(); };
+  mapList.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]'), li = e.target.closest('[data-mid]');
+    if (!b || !li) return;
+    const id = li.dataset.mid, act = b.dataset.act;
+    if (act === 'open') { if (id !== maps.current) openMap(id); closeMaps(); return; }
+    if (act === 'more') { moreId = moreId === id ? null : id; confirmDel = false; }
+    else if (act === 'del') confirmDel = true;
+    else if (act === 'delno') confirmDel = false;
+    else if (act === 'delyes') { deleteMap(id); moreId = null; confirmDel = false; }
+    else if (act === 'dup') {
+      const src = id === maps.current ? doc : readMap(id);
+      if (src) {
+        const copy = JSON.parse(JSON.stringify(src));
+        copy.root.text = `${copy.root.text}（コピー）`;
+        addMap(copy, false);
+      }
+      moreId = null;
+    }
+    renderMaps();
+  });
 
   // ---------- boot ----------
-  doc = load();
-  commit();
-  render();
-  fit();
+  loadIndex();
+  if (!openMap(maps.current)) {
+    const next = maps.list.slice().sort((a, b) => b.updated - a.updated)[0];
+    if (!next || !openMap(next.id)) addMap(sample());
+  }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { render(); fit(); });
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!editing) fit(); }, 150); });
 })();

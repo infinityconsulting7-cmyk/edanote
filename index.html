@@ -137,6 +137,15 @@ header {
 }
 .swatch { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--surface); box-shadow: 0 0 0 1.5px var(--line); cursor: pointer; padding: 0; }
 .swatch.on { box-shadow: 0 0 0 2.5px var(--fg); }
+.layoutpop { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 10px; width: min(380px, calc(100% - 24px)); padding: 14px; }
+.lp-title { font-weight: 700; font-size: 13px; letter-spacing: .04em; color: var(--muted); }
+.lp-opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.lopt { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 8px 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.lopt svg { width: 40px; height: 28px; }
+.lopt[aria-checked="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.lp-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.layoutpop .btn { flex: 1; padding: 9px 8px; font-size: 12px; }
+.layoutpop .btn:disabled { opacity: .4; cursor: default; }
 .swatch.auto { background: conic-gradient(#E5484D, #F2A23A, #30A46C, #0090FF, #8E4EC6, #E5484D); }
 
 .sheet-back { position: fixed; inset: 0; z-index: 20; background: rgba(10, 12, 20, .42); display: flex; align-items: flex-end; justify-content: center; }
@@ -194,6 +203,29 @@ header {
 
   <div class="pop" id="colorPop" hidden></div>
 
+  <div class="pop layoutpop" id="layoutPop" hidden>
+    <div class="lp-title">このマップの配置</div>
+    <div class="lp-opts" role="radiogroup" aria-label="配置">
+      <button class="lopt" data-layout="balanced" role="radio">
+        <svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="14" y="10" width="12" height="8" rx="2" fill="currentColor"/><path d="M26 14c4 0 4-8 9-8M26 14c4 0 4 8 9 8M14 14c-4 0-4-8-9-8M14 14c-4 0-4 8-9 8"/></svg>
+        左右</button>
+      <button class="lopt" data-layout="right" role="radio">
+        <svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="10" width="12" height="8" rx="2" fill="currentColor"/><path d="M15 14c6 0 6-10 12-10h9M15 14h21M15 14c6 0 6 10 12 10h9"/></svg>
+        右へ</button>
+      <button class="lopt" data-layout="left" role="radio">
+        <svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="25" y="10" width="12" height="8" rx="2" fill="currentColor"/><path d="M25 14c-6 0-6-10-12-10H4M25 14H4M25 14c-6 0-6 10-12 10H4"/></svg>
+        左へ</button>
+      <button class="lopt" data-layout="down" role="radio">
+        <svg viewBox="0 0 40 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="14" y="2" width="12" height="8" rx="2" fill="currentColor"/><path d="M20 10c0 6-14 6-14 14M20 10v14M20 10c0 6 14 6 14 14"/></svg>
+        下へ</button>
+    </div>
+    <div class="row">
+      <button class="btn" id="resetSel">選んだ枝の位置を戻す</button>
+      <button class="btn" id="resetAll">すべての位置を戻す</button>
+    </div>
+    <p class="lp-hint">トピックを何もない所へドラッグすると、好きな位置に置けます。配置を切り替えると、手動で動かした位置は自動の位置に戻ります。</p>
+  </div>
+
   <nav class="tray" id="tray" aria-label="編集ツール">
     <button class="tool" id="tChild" title="子トピックを追加 (Tab)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="9" width="8" height="6" rx="2"/><path d="M10 12h4"/><path d="M18 9v6M15 12h6"/></svg>子を追加</button>
@@ -203,6 +235,8 @@ header {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>編集</button>
     <button class="tool" id="tColor" title="枝の色">
       <span class="sw" id="tColorSw"></span>色</button>
+    <button class="tool" id="tLayout" title="配置と位置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9" width="6" height="6" rx="1.5"/><rect x="15" y="3" width="6" height="5" rx="1.5"/><rect x="15" y="16" width="6" height="5" rx="1.5"/><path d="M9 12h3M12 5.5v13M12 5.5h3M12 18.5h3"/></svg>配置</button>
     <button class="tool" id="tFold" title="折りたたむ / 開く (Space)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9l5-5 5 5M7 15l5 5 5-5"/></svg><span id="tFoldLbl">たたむ</span></button>
     <button class="tool danger" id="tDel" title="削除 (Delete)">
@@ -259,6 +293,7 @@ header {
         <kbd>矢印キー</kbd><span>選択を移動</span>
         <kbd>Ctrl+Z / Ctrl+Y</kbd><span>元に戻す / やり直す</span>
         <kbd>ホイール</kbd><span>拡大・縮小</span>
+        <kbd>ドラッグ</kbd><span>トピックに重ねると付け替え、何もない所に落とすと位置の調整</span>
       </div>
     </section>
   </div>
@@ -309,7 +344,8 @@ header {
     return { v: 1, root: mk('えだノートの使い方', [
       mk('基本操作', [mk('タップで選択'), mk('ダブルタップで文字を編集'), mk('下のバーで子・兄弟を追加')]),
       mk('移動とズーム', [mk('背景をドラッグで移動'), mk('ピンチ / ホイールで拡大縮小'), mk('「全体」で全体を表示')]),
-      mk('並べ替え', [mk('ノードを別のノードに重ねると、その子になる'), mk('上端・下端に落とすと前後に並べ替え')]),
+      mk('並べ替え', [mk('ノードを別のノードに重ねると、その子になる'), mk('上端・下端に落とすと前後に並べ替え'), mk('何もない所に落とすと、その位置に置ける')]),
+      mk('配置', [mk('「配置」で左右・右だけ・左だけ・下向きを切り替え'), mk('「位置を戻す」で自動の位置に戻る')]),
       mk('キーボード（PC）', [mk('Tab：子を追加'), mk('Enter：兄弟を追加'), mk('F2：編集　Space：たたむ'), mk('矢印キー：選択を移動')]),
       mk('見た目', [mk('「色」で枝の色を変える'), mk('「たたむ」で枝をまとめる')]),
       mk('データ', [mk('このブラウザに自動で保存'), mk('メニューの書き出し・読み込みで端末間を移動')]),
@@ -323,6 +359,9 @@ header {
   }
   function normalize(n) {
     n.id = n.id || uid(); n.collapsed = !!n.collapsed; n.color = n.color || null;
+    if (!Number.isFinite(n.dx) || !n.dx) delete n.dx;
+    if (!Number.isFinite(n.dy) || !n.dy) delete n.dy;
+    if (n.side !== 'L' && n.side !== 'R') delete n.side;
     n.children.forEach(normalize); return n;
   }
 
@@ -412,10 +451,17 @@ header {
 
   // ---------- measure + layout ----------
   const mctx = document.createElement('canvas').getContext('2d');
-  const style = (d) => d === 0
-    ? { size: 18, weight: 700, lineH: 26, padX: 20, padY: 13, maxW: 260 }
-    : d === 1 ? { size: 15, weight: 700, lineH: 22, padX: 15, padY: 9, maxW: 220 }
-              : { size: 14, weight: 400, lineH: 21, padX: 12, padY: 7, maxW: 220 };
+  // 'balanced' 左右に振り分け / 'right' 右へ / 'left' 左へ / 'down' 下へ
+  const LAYOUTS = ['balanced', 'right', 'left', 'down'];
+  const mode = () => (LAYOUTS.includes(doc.layout) ? doc.layout : 'balanced');
+  const style = (d) => {
+    const narrow = mode() === 'down';
+    return d === 0
+      ? { size: 18, weight: 700, lineH: 26, padX: 20, padY: 13, maxW: narrow ? 220 : 260 }
+      : d === 1 ? { size: 15, weight: 700, lineH: 22, padX: 15, padY: 9, maxW: narrow ? 160 : 220 }
+                : { size: 14, weight: 400, lineH: 21, padX: 12, padY: 7, maxW: narrow ? 150 : 220 };
+  };
+  const GAP_X = 14, GAP_X_ROOT = 26, GAP_DOWN = 42;
 
   function wrap(text, st) {
     mctx.font = `${st.weight} ${st.size}px ${FAM}`;
@@ -443,15 +489,42 @@ header {
     L.set(n.id, m);
     const kids = n.collapsed ? [] : n.children;
     const gap = d === 0 ? GAP_V_ROOT : GAP_V;
-    let sum = 0;
+    const gapX = d === 0 ? GAP_X_ROOT : GAP_X;
+    let sum = 0, sumW = 0;
     kids.forEach((c, i) => {
       const cc = c.color || (d === 0 ? PALETTE[i % PALETTE.length] : color);
       measure(c, d + 1, cc);
       sum += L.get(c.id).sh;
+      sumW += L.get(c.id).sw;
     });
-    if (kids.length) sum += gap * (kids.length - 1);
-    m.sh = Math.max(m.h, sum);
+    if (kids.length) { sum += gap * (kids.length - 1); sumW += gapX * (kids.length - 1); }
+    m.sh = Math.max(m.h, sum);   // subtree height (horizontal layouts)
+    m.sw = Math.max(m.w, sumW);  // subtree width (downward layout)
     return m;
+  }
+
+  function placeDown(n) {
+    const m = L.get(n.id);
+    const kids = n.collapsed ? [] : n.children;
+    const gap = m.d === 0 ? GAP_X_ROOT : GAP_X;
+    const total = kids.reduce((s, c) => s + L.get(c.id).sw, 0) + gap * Math.max(0, kids.length - 1);
+    let x = m.cx - total / 2;
+    for (const c of kids) {
+      const cm = L.get(c.id);
+      cm.dir = 1;
+      cm.cx = x + cm.sw / 2;
+      cm.cy = m.cy + m.h / 2 + GAP_DOWN + cm.h / 2;
+      placeDown(c);
+      x += cm.sw + gap;
+    }
+  }
+
+  // Manual adjustments: n.dx / n.dy move a topic (and everything under it) away from its automatic spot.
+  function applyOffsets(n, ax, ay) {
+    const m = L.get(n.id); if (!m) return;
+    const ox = ax + (n.dx || 0), oy = ay + (n.dy || 0);
+    m.cx += ox; m.cy += oy;
+    if (!n.collapsed) n.children.forEach((c) => applyOffsets(c, ox, oy));
   }
 
   function place(n, kids, dir) {
@@ -474,14 +547,25 @@ header {
     const rm = measure(doc.root, 0, null);
     rm.cx = 0; rm.cy = 0;
     const kids = doc.root.children;
-    const total = kids.reduce((s, c) => s + L.get(c.id).sh, 0);
-    let acc = 0, cut = 0;
-    for (; cut < kids.length; cut++) {
-      if (cut > 0 && acc >= total / 2) break;
-      acc += L.get(kids[cut].id).sh;
+    const md = mode();
+    if (md === 'down') placeDown(doc.root);
+    else if (md === 'right') place(doc.root, kids, 1);
+    else if (md === 'left') place(doc.root, kids, -1);
+    else {
+      // balanced: topics pinned to a side (n.side) stay there; the rest fill the right side first, then the left
+      const total = kids.reduce((s, c) => s + L.get(c.id).sh, 0);
+      let rs = kids.filter((c) => c.side === 'R').reduce((s, c) => s + L.get(c.id).sh, 0);
+      const right = [], left = [];
+      for (const c of kids) {
+        if (c.side === 'R') right.push(c);
+        else if (c.side === 'L') left.push(c);
+        else if (rs < total / 2 || (!right.length && !left.length)) { right.push(c); rs += L.get(c.id).sh; }
+        else left.push(c);
+      }
+      place(doc.root, right, 1);
+      place(doc.root, left, -1);
     }
-    place(doc.root, kids.slice(0, cut), 1);
-    place(doc.root, kids.slice(cut), -1);
+    applyOffsets(doc.root, 0, 0);
   }
 
   // ---------- render ----------
@@ -495,10 +579,18 @@ header {
     for (const [id, m] of L) {
       const { n, p } = idx.get(id);
       if (p) {
-        const pm = L.get(p.id), dir = m.dir;
-        const x1 = pm.cx + dir * (pm.w / 2 - (pm.d === 0 ? 6 : 0)), y1 = pm.cy;
-        const x2 = m.cx - dir * m.w / 2, y2 = m.cy, mx = (x1 + x2) / 2;
-        edges += `<path class="edge" d="M${f(x1)} ${f(y1)}C${f(mx)} ${f(y1)} ${f(mx)} ${f(y2)} ${f(x2)} ${f(y2)}" style="stroke:${m.color};stroke-width:${m.d === 1 ? 3 : 2}"/>`;
+        const pm = L.get(p.id);
+        let path;
+        if (mode() === 'down') {
+          const x1 = pm.cx, y1 = pm.cy + pm.h / 2 - (pm.d === 0 ? 4 : 0), x2 = m.cx, y2 = m.cy - m.h / 2, my = (y1 + y2) / 2;
+          path = `M${f(x1)} ${f(y1)}C${f(x1)} ${f(my)} ${f(x2)} ${f(my)} ${f(x2)} ${f(y2)}`;
+        } else {
+          const dir = m.cx >= pm.cx ? 1 : -1;  // follow manual moves across the parent
+          const x1 = pm.cx + dir * (pm.w / 2 - (pm.d === 0 ? 6 : 0)), y1 = pm.cy;
+          const x2 = m.cx - dir * m.w / 2, y2 = m.cy, mx = (x1 + x2) / 2;
+          path = `M${f(x1)} ${f(y1)}C${f(mx)} ${f(y1)} ${f(mx)} ${f(y2)} ${f(x2)} ${f(y2)}`;
+        }
+        edges += `<path class="edge" d="${path}" style="stroke:${m.color};stroke-width:${m.d === 1 ? 3 : 2}"/>`;
       }
       const x = m.cx - m.w / 2, y = m.cy - m.h / 2, rx = m.d === 0 ? 14 : 10;
       const isSel = id === sel;
@@ -515,10 +607,12 @@ header {
       });
       g += `</text></g>`;
       if (p && n.children.length && (n.collapsed || isSel)) {
-        const tx = m.cx + m.dir * (m.w / 2 + 12);
+        const down = mode() === 'down';
+        const tx = down ? m.cx : m.cx + m.dir * (m.w / 2 + 12);
+        const ty = down ? m.cy + m.h / 2 + 12 : m.cy;
         const label = n.collapsed ? String(count(n)) : '−';
-        g += `<g class="tog" data-toggle="${id}"><circle cx="${f(tx)}" cy="${f(m.cy)}" r="${n.collapsed ? 10 : 8}" style="fill:${n.collapsed ? m.color : 'var(--surface)'};stroke:${m.color};stroke-width:1.5"/>` +
-             `<text x="${f(tx)}" y="${f(m.cy + 4)}" text-anchor="middle" style="fill:${n.collapsed ? '#fff' : m.color}">${label}</text></g>`;
+        g += `<g class="tog" data-toggle="${id}"><circle cx="${f(tx)}" cy="${f(ty)}" r="${n.collapsed ? 10 : 8}" style="fill:${n.collapsed ? m.color : 'var(--surface)'};stroke:${m.color};stroke-width:1.5"/>` +
+             `<text x="${f(tx)}" y="${f(ty + 4)}" text-anchor="middle" style="fill:${n.collapsed ? '#fff' : m.color}">${label}</text></g>`;
       }
       nodes += g;
     }
@@ -616,9 +710,34 @@ header {
       const arr = tgt.p.children, i = arr.indexOf(tgt.n);
       arr.splice(mode === 'before' ? i : i + 1, 0, src.n);
     }
-    // A node moved to the first level keeps its branch color only if it had one set
+    // a new parent means a new automatic spot, so drop the manual adjustment
+    delete src.n.dx; delete src.n.dy; delete src.n.side;
     sel = id; commit(); render();
   }
+
+  // Dropped on empty space: keep the topic where it was put (offset from its automatic spot).
+  function nudge(id, wdx, wdy) {
+    const info = idx.get(id), m = L.get(id);
+    if (!info || !info.p || !m) return;
+    const n = info.n, rm = L.get(doc.root.id);
+    if (mode() === 'balanced' && info.d === 1) {
+      const newSide = m.cx + wdx < rm.cx ? 'L' : 'R';
+      const oldSide = m.cx < rm.cx ? 'L' : 'R';
+      if (newSide !== oldSide) {
+        // crossed to the other side of the theme: pin it there and let the app line it up
+        n.side = newSide; delete n.dx; delete n.dy;
+        sel = id; commit(); render(); return;
+      }
+    }
+    n.dx = Math.round((n.dx || 0) + wdx);
+    n.dy = Math.round((n.dy || 0) + wdy);
+    if (!n.dx) delete n.dx;
+    if (!n.dy) delete n.dy;
+    sel = id; commit(); render();
+  }
+
+  function hasOffsets(n) { return !!(n.dx || n.dy || n.side) || n.children.some(hasOffsets); }
+  function clearOffsets(n) { delete n.dx; delete n.dy; delete n.side; n.children.forEach(clearOffsets); }
 
   // ---------- editing ----------
   function startEdit(id, selectAll) {
@@ -752,7 +871,8 @@ header {
         }
       }
       if (gst.drag) {
-        gst.ghost?.setAttribute('transform', `translate(${dx / view.k} ${dy / view.k})`);
+        gst.wdx = dx / view.k; gst.wdy = dy / view.k;
+        gst.ghost?.setAttribute('transform', `translate(${gst.wdx} ${gst.wdy})`);
         gst.target = hitTest(toWorld(p), gst.exclude);
         showDrop(gst.target);
       }
@@ -774,6 +894,7 @@ header {
       if (g.drag) {
         const t = g.target; clearDrag();
         if (t) moveNode(g.id, t.id, t.mode);
+        else if (g.wdx !== undefined) nudge(g.id, g.wdx, g.wdy);
         return;
       }
       const now = Date.now();
@@ -861,9 +982,31 @@ header {
   }
 
   const pop = $('#colorPop');
-  function closeColor() { pop.hidden = true; }
+  function closeColor() { pop.hidden = true; layoutPop.hidden = true; }
+
+  const layoutPop = $('#layoutPop');
+  function syncLayoutPop() {
+    layoutPop.querySelectorAll('.lopt').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.layout === mode())));
+    const n = get(sel);
+    $('#resetSel').disabled = !(n && hasOffsets(n));
+    $('#resetAll').disabled = !hasOffsets(doc.root);
+  }
+  $('#tLayout').onclick = () => {
+    if (!layoutPop.hidden) return closeColor();
+    pop.hidden = true; syncLayoutPop(); layoutPop.hidden = false;
+  };
+  layoutPop.addEventListener('click', (e) => {
+    const b = e.target.closest('.lopt'); if (!b) return;
+    if (b.dataset.layout === mode()) return;
+    doc.layout = b.dataset.layout;
+    clearOffsets(doc.root);
+    commit(); render(); fit(); syncLayoutPop();
+  });
+  $('#resetSel').onclick = () => { const n = get(sel); if (!n) return; clearOffsets(n); commit(); render(); syncLayoutPop(); };
+  $('#resetAll').onclick = () => { clearOffsets(doc.root); commit(); render(); fit(); syncLayoutPop(); };
   $('#tColor').onclick = () => {
     if (!pop.hidden) return closeColor();
+    layoutPop.hidden = true;
     const n = get(sel); if (!n) return;
     pop.innerHTML = `<button class="swatch auto${n.color ? '' : ' on'}" data-c="" title="自動（枝の色に合わせる）" aria-label="自動"></button>` +
       PALETTE.map((c) => `<button class="swatch${n.color === c ? ' on' : ''}" data-c="${c}" style="background:${c}" aria-label="色 ${c}"></button>`).join('');
@@ -898,7 +1041,7 @@ header {
   }
   $('#copyJson').onclick = () => copyText(JSON.stringify(doc), 'このマップ');
   $('#copyAll').onclick = () => {
-    const all = maps.list.map((m) => (m.id === maps.current ? doc : readMap(m.id))).filter(Boolean).map((d) => ({ root: d.root }));
+    const all = maps.list.map((m) => (m.id === maps.current ? doc : readMap(m.id))).filter(Boolean).map((d) => ({ root: d.root, layout: d.layout }));
     copyText(JSON.stringify({ v: 2, maps: all }), `${all.length} 件のマップ`);
   };
   $('#copyOutline').onclick = () => copyText(outline(doc.root), '箇条書き');
@@ -912,7 +1055,7 @@ header {
       const ok = list.filter(valid);
       if (!ok.length) throw new Error('shape');
       let lastId = null;
-      for (const m of ok) { normalize(m.root); lastId = addMap({ v: 1, root: m.root }, false); }
+      for (const m of ok) { normalize(m.root); lastId = addMap({ v: 1, root: m.root, layout: m.layout }, false); }
       openMap(lastId);
       $('#importBox').value = '';
       msg.className = 'msg'; msg.textContent = ok.length > 1 ? `${ok.length} 件のマップを追加しました` : 'マップを追加しました';

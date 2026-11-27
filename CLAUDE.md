@@ -12,10 +12,12 @@ PC と Android のブラウザで使う個人用マインドマップ。GitHub P
 - 外部ライブラリは使わない（素の JavaScript）。フォントは Google Fonts の Zen Kaku Gothic New のみ
 - データは `localStorage` に保存（複数マップ対応、v2）
   - `edanote.maps` — 一覧 `{ v: 2, current, list: [{ id, title, count, updated }] }`
-  - `edanote.map.<id>` — 各マップ `{ v: 1, layout, root: { id, text, children[], collapsed, color, dx?, dy?, side? } }`
+  - `edanote.map.<id>` — 各マップ `{ v: 1, layout, floats[], root: { id, text, children[], collapsed, color, dx?, dy?, side? } }`
     - `layout`: `balanced`（左右・既定）/ `right` / `left` / `down`
     - `dx`, `dy`: 手動で動かした量（自動配置の位置からのずれ、子孫も一緒に動く）。`side`: 左右配置で第1階層を左右どちらに置くか（`L`/`R`）
     - 自動配置は常に計算し、その上に手動のずれを足す。配置の切り替え・付け替え時は手動のずれを消す
+    - `floats`: フロートトピック（テーマにつながらないトピック）の配列。各要素はトピックと同じ形に `x`, `y`（ワールド座標の中心位置）を加えたもの。子はマップの配置に従って自動配置
+    - `floats` がない古いマップは空配列として扱う（`normDoc`）
   - `edanote.v1` — 旧形式（単一マップ）。初回起動時に v2 へ自動で引き継ぎ、元データは消さずに残す
   - 形式を変えるときはバージョンを上げ、古い形式を読み込める変換処理を必ず入れる（利用者のマップを壊さない）
   - 書き出し形式: 1 件は `{ v: 1, root }`、すべては `{ v: 2, maps: [{ root }] }`。読み込みはどちらも新しいマップとして追加

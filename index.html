@@ -223,6 +223,9 @@ header {
       <button class="btn" id="resetSel">選んだ枝の位置を戻す</button>
       <button class="btn" id="resetAll">すべての位置を戻す</button>
     </div>
+    <div class="row">
+      <button class="btn" id="detachSel">選んだ枝を切り離してフロートにする</button>
+    </div>
     <p class="lp-hint">トピックを何もない所へドラッグすると、好きな位置に置けます。配置を切り替えると、手動で動かした位置は自動の位置に戻ります。</p>
   </div>
 
@@ -231,6 +234,8 @@ header {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="9" width="8" height="6" rx="2"/><path d="M10 12h4"/><path d="M18 9v6M15 12h6"/></svg>子を追加</button>
     <button class="tool" id="tSib" title="兄弟トピックを追加 (Enter)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="3" width="12" height="6" rx="2"/><path d="M12 13v8M8 17h8"/></svg>兄弟を追加</button>
+    <button class="tool" id="tFloat" title="フロートトピックを追加（背景をダブルタップでも可）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="13" height="10" rx="2.5" stroke-dasharray="3 2.5"/><path d="M20 3v6M17 6h6"/></svg>フロート</button>
     <button class="tool" id="tEdit" title="文字を編集 (F2)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>編集</button>
     <button class="tool" id="tColor" title="枝の色">
@@ -294,6 +299,7 @@ header {
         <kbd>Ctrl+Z / Ctrl+Y</kbd><span>元に戻す / やり直す</span>
         <kbd>ホイール</kbd><span>拡大・縮小</span>
         <kbd>ドラッグ</kbd><span>トピックに重ねると付け替え、何もない所に落とすと位置の調整</span>
+        <kbd>背景をダブルクリック</kbd><span>その場所にフロートトピックを追加</span>
       </div>
     </section>
   </div>
@@ -349,14 +355,24 @@ header {
       mk('キーボード（PC）', [mk('Tab：子を追加'), mk('Enter：兄弟を追加'), mk('F2：編集　Space：たたむ'), mk('矢印キー：選択を移動')]),
       mk('見た目', [mk('「色」で枝の色を変える'), mk('「たたむ」で枝をまとめる')]),
       mk('データ', [mk('このブラウザに自動で保存'), mk('メニューの書き出し・読み込みで端末間を移動')]),
-    ]) };
+    ]), floats: [Object.assign(mk('フロートトピック：どこにもつながらないメモ', [mk('背景をダブルタップで追加'), mk('トピックに重ねると、つながる')]), { x: -40, y: -400 })] };
   }
-  function blank() { return { v: 1, root: mk('中心テーマ') }; }
+  function blank() { return { v: 1, root: mk('中心テーマ'), floats: [] }; }
 
-  function valid(d) {
-    const ok = (n) => n && typeof n.text === 'string' && Array.isArray(n.children) && n.children.every(ok);
-    return d && ok(d.root);
+  const okNode = (n) => n && typeof n.text === 'string' && Array.isArray(n.children) && n.children.every(okNode);
+  function valid(d) { return d && okNode(d.root); }
+  // Normalize a whole map: root tree + floating topics (doc.floats: topics with their own x / y, not connected to the theme)
+  function normDoc(d) {
+    normalize(d.root);
+    d.floats = (Array.isArray(d.floats) ? d.floats : []).filter(okNode).map((fl) => {
+      normalize(fl);
+      fl.x = Number.isFinite(fl.x) ? Math.round(fl.x) : 0;
+      fl.y = Number.isFinite(fl.y) ? Math.round(fl.y) : 0;
+      return fl;
+    });
+    return d;
   }
+  const FLOAT_COLOR = '#7D879C';
   function normalize(n) {
     n.id = n.id || uid(); n.collapsed = !!n.collapsed; n.color = n.color || null;
     if (!Number.isFinite(n.dx) || !n.dx) delete n.dx;
@@ -367,7 +383,9 @@ header {
 
   function reindex() {
     idx.clear();
-    (function walk(n, p, d) { idx.set(n.id, { n, p, d }); n.children.forEach((c) => walk(c, n, d + 1)); })(doc.root, null, 0);
+    const walk = (n, p, d) => { idx.set(n.id, { n, p, d }); n.children.forEach((c) => walk(c, n, d + 1)); };
+    walk(doc.root, null, 0);
+    for (const fl of doc.floats || []) { walk(fl, null, 1); idx.get(fl.id).float = true; }
   }
   const get = (id) => idx.get(id)?.n;
 
@@ -382,11 +400,14 @@ header {
       statusEl.title = 'ブラウザの保存が無効か、容量がいっぱいです。メニューから書き出してください。';
     }
   }
-  const metaOf = (d) => ({ title: (d.root.text.split('\n')[0].trim() || '無題').slice(0, 80), count: count(d.root) + 1 });
+  const metaOf = (d) => ({
+    title: (d.root.text.split('\n')[0].trim() || '無題').slice(0, 80),
+    count: count(d.root) + 1 + (d.floats || []).reduce((s, fl) => s + 1 + count(fl), 0),
+  });
   function readMap(id) {
     try {
       const d = JSON.parse(sget(MAP_PREFIX + id));
-      if (valid(d)) { normalize(d.root); return d; }
+      if (valid(d)) return normDoc(d);
     } catch (e) {}
     return null;
   }
@@ -418,6 +439,7 @@ header {
     addMap(first || sample(), false);
   }
   function addMap(d, open = true) {
+    normDoc(d);
     const id = uid();
     const entry = Object.assign({ id, updated: Date.now() }, metaOf(d));
     maps.list.push(entry);
@@ -545,6 +567,7 @@ header {
   function layout() {
     reindex(); L.clear();
     const rm = measure(doc.root, 0, null);
+    (doc.floats || []).forEach((fl) => measure(fl, 1, fl.color || FLOAT_COLOR));
     rm.cx = 0; rm.cy = 0;
     const kids = doc.root.children;
     const md = mode();
@@ -566,6 +589,14 @@ header {
       place(doc.root, left, -1);
     }
     applyOffsets(doc.root, 0, 0);
+    // floating topics sit where they were put; their own children are laid out by the map's layout
+    for (const fl of doc.floats || []) {
+      const fm = L.get(fl.id);
+      fm.cx = fl.x; fm.cy = fl.y;
+      const kids = fl.collapsed ? [] : fl.children;
+      if (md === 'down') placeDown(fl); else place(fl, kids, md === 'left' ? -1 : 1);
+      applyOffsets(fl, 0, 0);
+    }
   }
 
   // ---------- render ----------
@@ -593,20 +624,20 @@ header {
         edges += `<path class="edge" d="${path}" style="stroke:${m.color};stroke-width:${m.d === 1 ? 3 : 2}"/>`;
       }
       const x = m.cx - m.w / 2, y = m.cy - m.h / 2, rx = m.d === 0 ? 14 : 10;
-      const isSel = id === sel;
+      const isSel = id === sel, isFloat = !!idx.get(id).float;
       let fill, stroke, sw, tc;
       if (m.d === 0) { fill = 'var(--ink)'; stroke = 'var(--ink)'; sw = 0; tc = 'var(--on-ink)'; }
       else if (m.d === 1) { fill = `color-mix(in srgb, ${m.color} 16%, var(--surface))`; stroke = m.color; sw = 2; tc = 'var(--fg)'; }
       else { fill = 'var(--surface)'; stroke = `color-mix(in srgb, ${m.color} 70%, var(--line))`; sw = 1.5; tc = 'var(--fg)'; }
       let g = `<g class="node" data-id="${id}">`;
       if (isSel) g += `<rect class="ring" x="${f(x - 4)}" y="${f(y - 4)}" width="${f(m.w + 8)}" height="${f(m.h + 8)}" rx="${rx + 4}"/>`;
-      g += `<rect class="nb" x="${f(x)}" y="${f(y)}" width="${f(m.w)}" height="${f(m.h)}" rx="${rx}" style="fill:${fill};stroke:${stroke};stroke-width:${sw}"/>`;
+      g += `<rect class="nb" x="${f(x)}" y="${f(y)}" width="${f(m.w)}" height="${f(m.h)}" rx="${rx}" style="fill:${fill};stroke:${stroke};stroke-width:${sw}${isFloat ? ';stroke-dasharray:6 4' : ''}"/>`;
       g += `<text text-anchor="middle" style="fill:${tc};font-size:${m.st.size}px;font-weight:${m.st.weight}">`;
       m.lines.forEach((l, i) => {
         g += `<tspan x="${f(m.cx)}" y="${f(y + m.st.padY + m.st.lineH * i + m.st.lineH * 0.72)}">${esc(l)}</tspan>`;
       });
       g += `</text></g>`;
-      if (p && n.children.length && (n.collapsed || isSel)) {
+      if ((p || isFloat) && n.children.length && (n.collapsed || isSel)) {
         const down = mode() === 'down';
         const tx = down ? m.cx : m.cx + m.dir * (m.w / 2 + 12);
         const ty = down ? m.cy + m.h / 2 + 12 : m.cy;
@@ -677,9 +708,26 @@ header {
     p.children.push(c);
     sel = c.id; commit(); render(); ensureVisible(c.id); startEdit(c.id, true);
   }
+  function freeSpot(x, y) {
+    // step down until the new topic would not sit on top of another one
+    for (let i = 0; i < 12; i++, y += 56) if (!hitTest({ x, y }, new Set())) break;
+    return { x, y };
+  }
+  function addFloat(x, y) {
+    if (editing) commitEdit(true);
+    const at = freeSpot(Math.round(x), Math.round(y));
+    const n = Object.assign(mk('フロートトピック'), at);
+    doc.floats.push(n);
+    sel = n.id; commit(); render(); ensureVisible(n.id); startEdit(n.id, true);
+  }
+  function addFloatInView() {
+    const r = svg.getBoundingClientRect(), trayH = $('#tray').offsetHeight + 20;
+    addFloat((r.width / 2 - view.x) / view.k, ((r.height - trayH) / 2 - view.y) / view.k);
+  }
   function addSibling() {
     if (editing) commitEdit(true);
     const info = idx.get(sel);
+    if (info && info.float) { const m = L.get(sel); return addFloat(info.n.x, info.n.y + m.h + 30); }
     if (!info || !info.p) return addChild();
     const c = mk('新しいトピック');
     info.p.children.splice(info.p.children.indexOf(info.n) + 1, 0, c);
@@ -687,6 +735,7 @@ header {
   }
   function removeSel() {
     const info = idx.get(sel);
+    if (info && info.float) { doc.floats.splice(doc.floats.indexOf(info.n), 1); sel = null; commit(); render(); return; }
     if (!info || !info.p) return;
     const sibs = info.p.children, i = sibs.indexOf(info.n);
     sibs.splice(i, 1);
@@ -694,7 +743,7 @@ header {
     commit(); render();
   }
   function toggle(id) {
-    const n = get(id); if (!n || !n.children.length || n === doc.root) return;
+    const n = get(id); if (!n || !n.children.length || n === doc.root) return;  // floats can fold too
     n.collapsed = !n.collapsed; commit(); render();
   }
   function setColor(c) {
@@ -703,8 +752,13 @@ header {
   }
   function moveNode(id, targetId, mode) {
     const src = idx.get(id), tgt = idx.get(targetId);
-    if (!src || !tgt || !src.p) return;
-    src.p.children.splice(src.p.children.indexOf(src.n), 1);
+    if (!src || !tgt) return;
+    if (src.float) {
+      // a floating topic dropped on another topic gets connected to it
+      doc.floats.splice(doc.floats.indexOf(src.n), 1);
+      delete src.n.x; delete src.n.y;
+    } else if (!src.p) return;
+    else src.p.children.splice(src.p.children.indexOf(src.n), 1);
     if (mode === 'child' || !tgt.p) { tgt.n.children.push(src.n); tgt.n.collapsed = false; }
     else {
       const arr = tgt.p.children, i = arr.indexOf(tgt.n);
@@ -718,6 +772,10 @@ header {
   // Dropped on empty space: keep the topic where it was put (offset from its automatic spot).
   function nudge(id, wdx, wdy) {
     const info = idx.get(id), m = L.get(id);
+    if (info && info.float) {
+      info.n.x = Math.round(info.n.x + wdx); info.n.y = Math.round(info.n.y + wdy);
+      sel = id; commit(); render(); return;
+    }
     if (!info || !info.p || !m) return;
     const n = info.n, rm = L.get(doc.root.id);
     if (mode() === 'balanced' && info.d === 1) {
@@ -738,6 +796,19 @@ header {
 
   function hasOffsets(n) { return !!(n.dx || n.dy || n.side) || n.children.some(hasOffsets); }
   function clearOffsets(n) { delete n.dx; delete n.dy; delete n.side; n.children.forEach(clearOffsets); }
+  const anyOffsets = () => hasOffsets(doc.root) || doc.floats.some(hasOffsets);
+  const clearAllOffsets = () => { clearOffsets(doc.root); doc.floats.forEach(clearOffsets); };
+  // cut the selected branch loose: it stays where it is on screen and becomes a floating topic
+  function detach(id) {
+    const info = idx.get(id), m = L.get(id);
+    if (!info || !info.p || !m) return;
+    info.p.children.splice(info.p.children.indexOf(info.n), 1);
+    clearOffsets(info.n);
+    info.n.color = info.n.color || m.color;
+    info.n.x = Math.round(m.cx); info.n.y = Math.round(m.cy);
+    doc.floats.push(info.n);
+    sel = id; commit(); render();
+  }
 
   // ---------- editing ----------
   function startEdit(id, selectAll) {
@@ -784,7 +855,7 @@ header {
 
   // ---------- pointer: tap, double tap, drag, pan, pinch ----------
   const ptrs = new Map();
-  let gst = null, lastTap = { id: null, t: 0 };
+  let gst = null, lastTap = { id: null, t: 0 }, lastBg = { t: 0, x: 0, y: 0 };
   const local = (cx, cy) => { const r = svg.getBoundingClientRect(); return { x: cx - r.left, y: cy - r.top }; };
   const toWorld = (p) => ({ x: (p.x - view.x) / view.k, y: (p.y - view.y) / view.k });
 
@@ -801,7 +872,7 @@ header {
       const x0 = m.cx - m.w / 2 - 6, x1 = m.cx + m.w / 2 + 6, y0 = m.cy - m.h / 2 - 8, y1 = m.cy + m.h / 2 + 8;
       if (wp.x < x0 || wp.x > x1 || wp.y < y0 || wp.y > y1) continue;
       const rel = (wp.y - y0) / (y1 - y0);
-      const isRoot = id === doc.root.id;
+      const isRoot = !idx.get(id).p;  // the theme and floating topics only take children
       return { id, mode: isRoot ? 'child' : rel < 0.28 ? 'before' : rel > 0.72 ? 'after' : 'child' };
     }
     return null;
@@ -889,7 +960,19 @@ header {
     gst = null;
     if (cancelled) { clearDrag(); return; }
     if (g.type === 'toggle') { toggle(g.id); return; }
-    if (g.type === 'pan') { if (!g.moved && sel) { sel = null; render(); } return; }
+    if (g.type === 'pan') {
+      if (g.moved) return;
+      const now = Date.now();
+      if (now - lastBg.t < 380 && Math.hypot(g.sx - lastBg.x, g.sy - lastBg.y) < 24) {
+        lastBg = { t: 0, x: 0, y: 0 };
+        const wp = toWorld({ x: g.sx, y: g.sy });
+        addFloat(wp.x, wp.y);
+        return;
+      }
+      lastBg = { t: now, x: g.sx, y: g.sy };
+      if (sel) { sel = null; render(); }
+      return;
+    }
     if (g.type === 'node') {
       if (g.drag) {
         const t = g.target; clearDrag();
@@ -957,6 +1040,7 @@ header {
   const redo = () => { if (hIdx < hist.length - 1) restore(hIdx + 1); };
   $('#tChild').onclick = addChild;
   $('#tSib').onclick = addSibling;
+  $('#tFloat').onclick = addFloatInView;
   $('#tEdit').onclick = () => sel && startEdit(sel, false);
   $('#tDel').onclick = removeSel;
   $('#tFold').onclick = () => sel && toggle(sel);
@@ -968,7 +1052,7 @@ header {
 
   function updateTools() {
     const info = idx.get(sel);
-    const isNode = !!info, isChild = !!(info && info.p);
+    const isNode = !!info, isChild = !!(info && (info.p || info.float));  // anything but the theme
     $('#tSib').disabled = !isNode;
     $('#tEdit').disabled = !isNode;
     $('#tDel').disabled = !isChild;
@@ -989,7 +1073,8 @@ header {
     layoutPop.querySelectorAll('.lopt').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.layout === mode())));
     const n = get(sel);
     $('#resetSel').disabled = !(n && hasOffsets(n));
-    $('#resetAll').disabled = !hasOffsets(doc.root);
+    $('#resetAll').disabled = !anyOffsets();
+    $('#detachSel').disabled = !(n && idx.get(sel).p);
   }
   $('#tLayout').onclick = () => {
     if (!layoutPop.hidden) return closeColor();
@@ -999,11 +1084,12 @@ header {
     const b = e.target.closest('.lopt'); if (!b) return;
     if (b.dataset.layout === mode()) return;
     doc.layout = b.dataset.layout;
-    clearOffsets(doc.root);
+    clearAllOffsets();
     commit(); render(); fit(); syncLayoutPop();
   });
   $('#resetSel').onclick = () => { const n = get(sel); if (!n) return; clearOffsets(n); commit(); render(); syncLayoutPop(); };
-  $('#resetAll').onclick = () => { clearOffsets(doc.root); commit(); render(); fit(); syncLayoutPop(); };
+  $('#resetAll').onclick = () => { clearAllOffsets(); commit(); render(); fit(); syncLayoutPop(); };
+  $('#detachSel').onclick = () => { detach(sel); syncLayoutPop(); };
   $('#tColor').onclick = () => {
     if (!pop.hidden) return closeColor();
     layoutPop.hidden = true;
@@ -1041,10 +1127,10 @@ header {
   }
   $('#copyJson').onclick = () => copyText(JSON.stringify(doc), 'このマップ');
   $('#copyAll').onclick = () => {
-    const all = maps.list.map((m) => (m.id === maps.current ? doc : readMap(m.id))).filter(Boolean).map((d) => ({ root: d.root, layout: d.layout }));
+    const all = maps.list.map((m) => (m.id === maps.current ? doc : readMap(m.id))).filter(Boolean).map((d) => ({ root: d.root, layout: d.layout, floats: d.floats }));
     copyText(JSON.stringify({ v: 2, maps: all }), `${all.length} 件のマップ`);
   };
-  $('#copyOutline').onclick = () => copyText(outline(doc.root), '箇条書き');
+  $('#copyOutline').onclick = () => copyText(outline(doc.root) + doc.floats.map((fl) => outline(fl)).join(''), '箇条書き');
 
   function importText(text) {
     const msg = $('#importMsg');
@@ -1055,7 +1141,7 @@ header {
       const ok = list.filter(valid);
       if (!ok.length) throw new Error('shape');
       let lastId = null;
-      for (const m of ok) { normalize(m.root); lastId = addMap({ v: 1, root: m.root, layout: m.layout }, false); }
+      for (const m of ok) { lastId = addMap(normDoc({ v: 1, root: m.root, layout: m.layout, floats: m.floats }), false); }
       openMap(lastId);
       $('#importBox').value = '';
       msg.className = 'msg'; msg.textContent = ok.length > 1 ? `${ok.length} 件のマップを追加しました` : 'マップを追加しました';

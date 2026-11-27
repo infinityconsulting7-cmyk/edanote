@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#232A44">
+<meta name="description" content="PCとAndroidで使える個人用マインドマップ">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>えだノート</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap">
+<style>
+/* Layout: full-screen canvas on a dotted "graph paper" ground, slim header on top, floating tool tray at the bottom */
+:root {
+  --bg: #EEF0F4;
+  --dot: #C9CEDA;
+  --surface: #FFFFFF;
+  --fg: #1E2230;
+  --muted: #646B7E;
+  --line: #D5D9E3;
+  --ink: #232A44;
+  --on-ink: #FFFFFF;
+  --accent: #2F5BEA;
+  --danger: #C8323A;
+  --shadow: 0 6px 24px rgba(30, 34, 60, .14);
+  --font: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14161C; --dot: #2A2E3A; --surface: #1E212A; --fg: #E6E8EF; --muted: #9AA1B4;
+    --line: #333847; --ink: #DCE2FF; --on-ink: #161A2C; --accent: #7C9BFF; --danger: #FF6B70;
+    --shadow: 0 6px 24px rgba(0, 0, 0, .5); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14161C; --dot: #2A2E3A; --surface: #1E212A; --fg: #E6E8EF; --muted: #9AA1B4;
+  --line: #333847; --ink: #DCE2FF; --on-ink: #161A2C; --accent: #7C9BFF; --danger: #FF6B70;
+  --shadow: 0 6px 24px rgba(0, 0, 0, .5); color-scheme: dark;
+}
+[hidden] { display: none !important; }
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+html { box-sizing: border-box; height: 100%; }
+*, *::before, *::after { box-sizing: inherit; }
+body {
+  height: 100%; margin: 0; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px;
+  overscroll-behavior: none; -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header {
+  display: flex; align-items: center; gap: 12px; flex-wrap: nowrap;
+  padding-block: 10px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: var(--surface); border-bottom: 1px solid var(--line); position: relative; z-index: 5;
+}
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; letter-spacing: .02em; white-space: nowrap; }
+.brand svg { width: 22px; height: 22px; }
+.mapname { min-width: 0; flex: 1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status { font-size: 12px; color: var(--muted); white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #2FA36B; }
+.status.err::before { background: var(--danger); }
+.iconbtn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; height: 36px; padding: 0 12px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.iconbtn svg { width: 18px; height: 18px; }
+
+#stage {
+  flex: 1; position: relative; overflow: hidden; min-height: 0;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--dot) 1.2px, transparent 1.3px);
+  background-size: 24px 24px;
+}
+#canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; display: block; }
+#canvas.panning { cursor: grabbing; }
+.node { cursor: pointer; }
+.node text { font-family: var(--font); pointer-events: none; }
+.node .ring { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.node.drop .nb { stroke: var(--accent) !important; stroke-width: 3 !important; }
+.node.dragging { opacity: .35; }
+.ghost { opacity: .85; pointer-events: none; }
+.tog { cursor: pointer; }
+.tog text { font-family: var(--font); font-size: 11px; font-weight: 700; pointer-events: none; }
+.edge { fill: none; stroke-linecap: round; }
+
+#editor {
+  position: absolute; z-index: 4; resize: none; overflow: hidden; text-align: center;
+  border: 2px solid var(--accent); border-radius: 10px; background: var(--surface); color: var(--fg);
+  font-family: var(--font); line-height: 1.45; padding: 6px 8px; box-shadow: var(--shadow); outline: none;
+}
+
+.tray {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: 12px; z-index: 6; max-width: calc(100% - 24px);
+  display: flex; gap: 2px; padding: 6px; overflow-x: auto; scrollbar-width: none;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
+}
+.tray::-webkit-scrollbar { display: none; }
+.tray .sep { width: 1px; background: var(--line); margin: 6px 4px; flex: none; }
+.tool {
+  flex: none; border: 0; background: transparent; border-radius: 11px; min-width: 52px; height: 52px; padding: 4px 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer;
+  font-size: 11px; color: var(--fg);
+}
+.tool svg { width: 20px; height: 20px; }
+.tool:hover:not(:disabled) { background: var(--bg); }
+.tool:disabled { opacity: .32; cursor: default; }
+.tool.danger { color: var(--danger); }
+.tool .sw { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1.5px var(--line); }
+
+.pop {
+  position: absolute; z-index: 7; bottom: 84px; left: 50%; transform: translateX(-50%);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
+  padding: 10px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 24px);
+}
+.swatch { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--surface); box-shadow: 0 0 0 1.5px var(--line); cursor: pointer; padding: 0; }
+.swatch.on { box-shadow: 0 0 0 2.5px var(--fg); }
+.swatch.auto { background: conic-gradient(#E5484D, #F2A23A, #30A46C, #0090FF, #8E4EC6, #E5484D); }
+
+.sheet-back { position: fixed; inset: 0; z-index: 20; background: rgba(10, 12, 20, .42); display: flex; align-items: flex-end; justify-content: center; }
+.sheet {
+  width: min(560px, 100%); max-height: 86%; overflow-y: auto; background: var(--surface); color: var(--fg);
+  border-radius: 18px 18px 0 0; box-shadow: var(--shadow);
+  padding-block: 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(18px, env(safe-area-inset-left, 0px)); padding-right: max(18px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 18px;
+}
+@media (min-width: 700px) { .sheet-back { align-items: center; } .sheet { border-radius: 18px; } }
+.sheet h2 { margin: 0; font-size: 18px; text-wrap: balance; }
+.sheet h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: .06em; color: var(--muted); }
+.sheet p { margin: 0 0 10px; line-height: 1.6; color: var(--muted); font-size: 13px; }
+.sheet textarea { width: 100%; min-height: 96px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); padding: 10px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 9px 14px; cursor: pointer; font-weight: 700; font-size: 13px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { color: var(--danger); border-color: var(--danger); }
+.msg { font-size: 12px; color: var(--muted); }
+.msg.err { color: var(--danger); }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; }
+.keys kbd { font: 12px ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+@media (max-width: 520px) {
+  .brand span, .iconbtn span { display: none; }
+  .tool { min-width: 46px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="19" cy="5" r="2.2"/><circle cx="19" cy="19" r="2.2"/><path d="M9 11c4-1 5-5 8-5.5M9 13c4 1 5 5 8 5.5"/></svg>
+    <span>えだノート</span>
+  </div>
+  <div class="mapname" id="mapname"></div>
+  <div class="status" id="status">この端末に保存</div>
+  <button class="iconbtn" id="menuBtn" aria-label="メニュー">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    <span>メニュー</span>
+  </button>
+</header>
+
+<div id="stage">
+  <svg id="canvas" aria-label="マインドマップ">
+    <g id="vp"><g id="world"></g><g id="fx"></g></g>
+  </svg>
+  <textarea id="editor" hidden rows="1" aria-label="トピックの文字"></textarea>
+
+  <div class="pop" id="colorPop" hidden></div>
+
+  <nav class="tray" id="tray" aria-label="編集ツール">
+    <button class="tool" id="tChild" title="子トピックを追加 (Tab)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="9" width="8" height="6" rx="2"/><path d="M10 12h4"/><path d="M18 9v6M15 12h6"/></svg>子を追加</button>
+    <button class="tool" id="tSib" title="兄弟トピックを追加 (Enter)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="3" width="12" height="6" rx="2"/><path d="M12 13v8M8 17h8"/></svg>兄弟を追加</button>
+    <button class="tool" id="tEdit" title="文字を編集 (F2)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>編集</button>
+    <button class="tool" id="tColor" title="枝の色">
+      <span class="sw" id="tColorSw"></span>色</button>
+    <button class="tool" id="tFold" title="折りたたむ / 開く (Space)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9l5-5 5 5M7 15l5 5 5-5"/></svg><span id="tFoldLbl">たたむ</span></button>
+    <button class="tool danger" id="tDel" title="削除 (Delete)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>削除</button>
+    <span class="sep"></span>
+    <button class="tool" id="tUndo" title="元に戻す (Ctrl+Z)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>戻す</button>
+    <button class="tool" id="tRedo" title="やり直す (Ctrl+Y)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg>進む</button>
+    <button class="tool" id="tFit" title="全体を表示">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>全体</button>
+  </nav>
+</div>
+
+<div class="sheet-back" id="sheetBack" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-head">
+      <h2 id="sheetTitle">メニュー</h2>
+      <button class="btn" id="sheetClose">閉じる</button>
+    </div>
+
+    <section>
+      <h3>書き出し</h3>
+      <p>マップはこのブラウザにだけ保存されます。PC とスマホの間で移すときは、ここでデータをコピーし、もう一方の端末の「読み込み」に貼り付けてください。</p>
+      <div class="row">
+        <button class="btn primary" id="copyJson">データをコピー</button>
+        <button class="btn" id="copyOutline">箇条書きでコピー</button>
+        <span class="msg" id="copyMsg"></span>
+      </div>
+      <textarea id="exportBox" readonly hidden aria-label="書き出しデータ"></textarea>
+    </section>
+
+    <section>
+      <h3>読み込み</h3>
+      <p>コピーしたデータを貼り付けるか、保存した .json ファイルを選びます。今のマップは置き換わります（「戻す」で元に戻せます）。</p>
+      <textarea id="importBox" placeholder='{"v":1,"root":{...}} を貼り付け' aria-label="読み込むデータ"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="btn primary" id="doImport">読み込む</button>
+        <label class="btn" for="importFile">ファイルを選ぶ</label>
+        <input type="file" id="importFile" accept=".json,.txt,application/json" hidden>
+        <span class="msg" id="importMsg"></span>
+      </div>
+    </section>
+
+    <section>
+      <h3>新しいマップ</h3>
+      <div class="row" id="newRow">
+        <button class="btn" id="newMap">白紙から始める</button>
+        <button class="btn" id="sampleMap">使い方マップを開く</button>
+      </div>
+      <div class="row" id="newConfirm" hidden>
+        <span class="msg">今のマップは消えます。必要なら先に書き出してください。</span>
+        <button class="btn danger" id="newYes">消して始める</button>
+        <button class="btn" id="newNo">やめる</button>
+      </div>
+    </section>
+
+    <section>
+      <h3>キーボード（PC）</h3>
+      <div class="keys">
+        <kbd>Tab</kbd><span>子トピックを追加</span>
+        <kbd>Enter</kbd><span>兄弟トピックを追加（編集中は確定）</span>
+        <kbd>F2</kbd><span>文字を編集（ダブルクリックでも可）</span>
+        <kbd>Space</kbd><span>折りたたむ / 開く</span>
+        <kbd>Delete</kbd><span>削除</span>
+        <kbd>矢印キー</kbd><span>選択を移動</span>
+        <kbd>Ctrl+Z / Ctrl+Y</kbd><span>元に戻す / やり直す</span>
+        <kbd>ホイール</kbd><span>拡大・縮小</span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const svg = $('#canvas'), vp = $('#vp'), world = $('#world'), fx = $('#fx'), stage = $('#stage');
+  const ed = $('#editor');
+  const KEY = 'edanote.v1';
+  const PALETTE = ['#E5484D', '#F2A23A', '#30A46C', '#12A594', '#0090FF', '#5B5BD6', '#8E4EC6', '#D6409F'];
+  const FAM = getComputedStyle(document.documentElement).getPropertyValue('--font');
+  const GAP_H = 46, GAP_V = 12, GAP_V_ROOT = 22;
+
+  let doc, sel = null, editing = null, editOld = '';
+  let view = { x: 0, y: 0, k: 1 };
+  const idx = new Map();      // id -> {n, p, d}
+  const L = new Map();        // id -> layout box
+  let hist = [], hIdx = -1;
+
+  // ---------- model ----------
+  const uid = () => Math.random().toString(36).slice(2, 10);
+  const mk = (text, children = []) => ({ id: uid(), text, children, collapsed: false, color: null });
+
+  function sample() {
+    return { v: 1, root: mk('えだノートの使い方', [
+      mk('基本操作', [mk('タップで選択'), mk('ダブルタップで文字を編集'), mk('下のバーで子・兄弟を追加')]),
+      mk('移動とズーム', [mk('背景をドラッグで移動'), mk('ピンチ / ホイールで拡大縮小'), mk('「全体」で全体を表示')]),
+      mk('並べ替え', [mk('ノードを別のノードに重ねると、その子になる'), mk('上端・下端に落とすと前後に並べ替え')]),
+      mk('キーボード（PC）', [mk('Tab：子を追加'), mk('Enter：兄弟を追加'), mk('F2：編集　Space：たたむ'), mk('矢印キー：選択を移動')]),
+      mk('見た目', [mk('「色」で枝の色を変える'), mk('「たたむ」で枝をまとめる')]),
+      mk('データ', [mk('このブラウザに自動で保存'), mk('メニューの書き出し・読み込みで端末間を移動')]),
+    ]) };
+  }
+  function blank() { return { v: 1, root: mk('中心テーマ') }; }
+
+  function valid(d) {
+    const ok = (n) => n && typeof n.text === 'string' && Array.isArray(n.children) && n.children.every(ok);
+    return d && ok(d.root);
+  }
+  function normalize(n) {
+    n.id = n.id || uid(); n.collapsed = !!n.collapsed; n.color = n.color || null;
+    n.children.forEach(normalize); return n;
+  }
+
+  function reindex() {
+    idx.clear();
+    (function walk(n, p, d) { idx.set(n.id, { n, p, d }); n.children.forEach((c) => walk(c, n, d + 1)); })(doc.root, null, 0);
+  }
+  const get = (id) => idx.get(id)?.n;
+
+  // ---------- storage + history ----------
+  const statusEl = $('#status');
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(doc));
+      statusEl.textContent = 'この端末に保存済み'; statusEl.classList.remove('err');
+    } catch (e) {
+      statusEl.textContent = '保存できません'; statusEl.classList.add('err');
+      statusEl.title = 'ブラウザの保存が無効です。メニューから書き出してください。';
+    }
+  }
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) { const d = JSON.parse(raw); if (valid(d)) { normalize(d.root); return d; } }
+    } catch (e) {}
+    return sample();
+  }
+  function commit() {
+    const s = JSON.stringify(doc);
+    if (hist[hIdx] === s) return;
+    hist = hist.slice(0, hIdx + 1); hist.push(s);
+    if (hist.length > 200) hist.shift();
+    hIdx = hist.length - 1;
+    save();
+  }
+  function restore(i) {
+    hIdx = i; doc = JSON.parse(hist[hIdx]); reindex();
+    if (sel && !idx.has(sel)) sel = null;
+    save(); render();
+  }
+
+  // ---------- measure + layout ----------
+  const mctx = document.createElement('canvas').getContext('2d');
+  const style = (d) => d === 0
+    ? { size: 18, weight: 700, lineH: 26, padX: 20, padY: 13, maxW: 260 }
+    : d === 1 ? { size: 15, weight: 700, lineH: 22, padX: 15, padY: 9, maxW: 220 }
+              : { size: 14, weight: 400, lineH: 21, padX: 12, padY: 7, maxW: 220 };
+
+  function wrap(text, st) {
+    mctx.font = `${st.weight} ${st.size}px ${FAM}`;
+    const out = [];
+    for (const para of (text || ' ').split('\n')) {
+      let line = '';
+      for (const ch of para) {
+        const t = line + ch;
+        if (line && mctx.measureText(t).width > st.maxW) {
+          const sp = line.lastIndexOf(' ');
+          if (sp > 0 && /[\w]/.test(ch)) { out.push(line.slice(0, sp)); line = line.slice(sp + 1) + ch; }
+          else { out.push(line); line = ch; }
+        } else line = t;
+      }
+      out.push(line || ' ');
+    }
+    return out;
+  }
+
+  function measure(n, d, color) {
+    const st = style(d);
+    const lines = wrap(n.text, st);
+    const tw = Math.max(...lines.map((l) => mctx.measureText(l).width));
+    const m = { d, st, lines, color, w: Math.max(d === 0 ? 120 : 44, tw + st.padX * 2), h: lines.length * st.lineH + st.padY * 2, dir: 1, cx: 0, cy: 0 };
+    L.set(n.id, m);
+    const kids = n.collapsed ? [] : n.children;
+    const gap = d === 0 ? GAP_V_ROOT : GAP_V;
+    let sum = 0;
+    kids.forEach((c, i) => {
+      const cc = c.color || (d === 0 ? PALETTE[i % PALETTE.length] : color);
+      measure(c, d + 1, cc);
+      sum += L.get(c.id).sh;
+    });
+    if (kids.length) sum += gap * (kids.length - 1);
+    m.sh = Math.max(m.h, sum);
+    return m;
+  }
+
+  function place(n, kids, dir) {
+    const m = L.get(n.id);
+    const gap = m.d === 0 ? GAP_V_ROOT : GAP_V;
+    const total = kids.reduce((s, c) => s + L.get(c.id).sh, 0) + gap * Math.max(0, kids.length - 1);
+    let y = m.cy - total / 2;
+    for (const c of kids) {
+      const cm = L.get(c.id);
+      cm.dir = dir;
+      cm.cy = y + cm.sh / 2;
+      cm.cx = m.cx + dir * (m.w / 2 + GAP_H + cm.w / 2);
+      place(c, c.collapsed ? [] : c.children, dir);
+      y += cm.sh + gap;
+    }
+  }
+
+  function layout() {
+    reindex(); L.clear();
+    const rm = measure(doc.root, 0, null);
+    rm.cx = 0; rm.cy = 0;
+    const kids = doc.root.children;
+    const total = kids.reduce((s, c) => s + L.get(c.id).sh, 0);
+    let acc = 0, cut = 0;
+    for (; cut < kids.length; cut++) {
+      if (cut > 0 && acc >= total / 2) break;
+      acc += L.get(kids[cut].id).sh;
+    }
+    place(doc.root, kids.slice(0, cut), 1);
+    place(doc.root, kids.slice(cut), -1);
+  }
+
+  // ---------- render ----------
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const count = (n) => n.children.reduce((s, c) => s + 1 + count(c), 0);
+  const f = (v) => Math.round(v * 10) / 10;
+
+  function render() {
+    layout();
+    let edges = '', nodes = '';
+    for (const [id, m] of L) {
+      const { n, p } = idx.get(id);
+      if (p) {
+        const pm = L.get(p.id), dir = m.dir;
+        const x1 = pm.cx + dir * (pm.w / 2 - (pm.d === 0 ? 6 : 0)), y1 = pm.cy;
+        const x2 = m.cx - dir * m.w / 2, y2 = m.cy, mx = (x1 + x2) / 2;
+        edges += `<path class="edge" d="M${f(x1)} ${f(y1)}C${f(mx)} ${f(y1)} ${f(mx)} ${f(y2)} ${f(x2)} ${f(y2)}" style="stroke:${m.color};stroke-width:${m.d === 1 ? 3 : 2}"/>`;
+      }
+      const x = m.cx - m.w / 2, y = m.cy - m.h / 2, rx = m.d === 0 ? 14 : 10;
+      const isSel = id === sel;
+      let fill, stroke, sw, tc;
+      if (m.d === 0) { fill = 'var(--ink)'; stroke = 'var(--ink)'; sw = 0; tc = 'var(--on-ink)'; }
+      else if (m.d === 1) { fill = `color-mix(in srgb, ${m.color} 16%, var(--surface))`; stroke = m.color; sw = 2; tc = 'var(--fg)'; }
+      else { fill = 'var(--surface)'; stroke = `color-mix(in srgb, ${m.color} 70%, var(--line))`; sw = 1.5; tc = 'var(--fg)'; }
+      let g = `<g class="node" data-id="${id}">`;
+      if (isSel) g += `<rect class="ring" x="${f(x - 4)}" y="${f(y - 4)}" width="${f(m.w + 8)}" height="${f(m.h + 8)}" rx="${rx + 4}"/>`;
+      g += `<rect class="nb" x="${f(x)}" y="${f(y)}" width="${f(m.w)}" height="${f(m.h)}" rx="${rx}" style="fill:${fill};stroke:${stroke};stroke-width:${sw}"/>`;
+      g += `<text text-anchor="middle" style="fill:${tc};font-size:${m.st.size}px;font-weight:${m.st.weight}">`;
+      m.lines.forEach((l, i) => {
+        g += `<tspan x="${f(m.cx)}" y="${f(y + m.st.padY + m.st.lineH * i + m.st.lineH * 0.72)}">${esc(l)}</tspan>`;
+      });
+      g += `</text></g>`;
+      if (p && n.children.length && (n.collapsed || isSel)) {
+        const tx = m.cx + m.dir * (m.w / 2 + 12);
+        const label = n.collapsed ? String(count(n)) : '−';
+        g += `<g class="tog" data-toggle="${id}"><circle cx="${f(tx)}" cy="${f(m.cy)}" r="${n.collapsed ? 10 : 8}" style="fill:${n.collapsed ? m.color : 'var(--surface)'};stroke:${m.color};stroke-width:1.5"/>` +
+             `<text x="${f(tx)}" y="${f(m.cy + 4)}" text-anchor="middle" style="fill:${n.collapsed ? '#fff' : m.color}">${label}</text></g>`;
+      }
+      nodes += g;
+    }
+    world.innerHTML = `<g>${edges}</g><g>${nodes}</g>`;
+    $('#mapname').textContent = doc.root.text.replace(/\n/g, ' ');
+    updateTools();
+    if (editing) placeEditor();
+  }
+
+  function applyView() {
+    vp.setAttribute('transform', `translate(${f(view.x)} ${f(view.y)}) scale(${view.k})`);
+    const s = 24 * view.k;
+    stage.style.backgroundSize = `${s}px ${s}px`;
+    stage.style.backgroundPosition = `${view.x}px ${view.y}px`;
+    if (editing) placeEditor();
+  }
+
+  function fit() {
+    if (!L.size) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const m of L.values()) {
+      x0 = Math.min(x0, m.cx - m.w / 2 - 14); x1 = Math.max(x1, m.cx + m.w / 2 + 14);
+      y0 = Math.min(y0, m.cy - m.h / 2); y1 = Math.max(y1, m.cy + m.h / 2);
+    }
+    const r = svg.getBoundingClientRect();
+    const trayH = $('#tray').offsetHeight + 20;
+    const W = r.width - 32, H = r.height - trayH - 32;
+    const k = Math.max(0.25, Math.min(1.2, W / (x1 - x0), H / (y1 - y0)));
+    view.k = k;
+    view.x = r.width / 2 - ((x0 + x1) / 2) * k;
+    view.y = 16 + H / 2 - ((y0 + y1) / 2) * k;
+    applyView();
+  }
+
+  function zoomAt(px, py, factor) {
+    const k = Math.max(0.2, Math.min(3, view.k * factor));
+    const wx = (px - view.x) / view.k, wy = (py - view.y) / view.k;
+    view.k = k; view.x = px - wx * k; view.y = py - wy * k;
+    applyView();
+  }
+
+  function ensureVisible(id) {
+    const m = L.get(id); if (!m) return;
+    const r = svg.getBoundingClientRect();
+    const trayH = $('#tray').offsetHeight + 24;
+    const sx0 = view.x + (m.cx - m.w / 2) * view.k, sx1 = view.x + (m.cx + m.w / 2) * view.k;
+    const sy0 = view.y + (m.cy - m.h / 2) * view.k, sy1 = view.y + (m.cy + m.h / 2) * view.k;
+    let dx = 0, dy = 0;
+    if (sx0 < 16) dx = 16 - sx0; else if (sx1 > r.width - 16) dx = r.width - 16 - sx1;
+    if (sy0 < 16) dy = 16 - sy0; else if (sy1 > r.height - trayH) dy = r.height - trayH - sy1;
+    if (dx || dy) { view.x += dx; view.y += dy; applyView(); }
+  }
+
+  // ---------- actions ----------
+  function select(id) { sel = id; render(); if (id) ensureVisible(id); }
+
+  function addChild() {
+    if (editing) commitEdit(true);
+    const p = get(sel) || doc.root;
+    p.collapsed = false;
+    const c = mk('新しいトピック');
+    p.children.push(c);
+    sel = c.id; commit(); render(); ensureVisible(c.id); startEdit(c.id, true);
+  }
+  function addSibling() {
+    if (editing) commitEdit(true);
+    const info = idx.get(sel);
+    if (!info || !info.p) return addChild();
+    const c = mk('新しいトピック');
+    info.p.children.splice(info.p.children.indexOf(info.n) + 1, 0, c);
+    sel = c.id; commit(); render(); ensureVisible(c.id); startEdit(c.id, true);
+  }
+  function removeSel() {
+    const info = idx.get(sel);
+    if (!info || !info.p) return;
+    const sibs = info.p.children, i = sibs.indexOf(info.n);
+    sibs.splice(i, 1);
+    sel = (sibs[i] || sibs[i - 1] || info.p).id;
+    commit(); render();
+  }
+  function toggle(id) {
+    const n = get(id); if (!n || !n.children.length || n === doc.root) return;
+    n.collapsed = !n.collapsed; commit(); render();
+  }
+  function setColor(c) {
+    const n = get(sel); if (!n || n === doc.root) return;
+    n.color = c; commit(); render();
+  }
+  function moveNode(id, targetId, mode) {
+    const src = idx.get(id), tgt = idx.get(targetId);
+    if (!src || !tgt || !src.p) return;
+    src.p.children.splice(src.p.children.indexOf(src.n), 1);
+    if (mode === 'child' || !tgt.p) { tgt.n.children.push(src.n); tgt.n.collapsed = false; }
+    else {
+      const arr = tgt.p.children, i = arr.indexOf(tgt.n);
+      arr.splice(mode === 'before' ? i : i + 1, 0, src.n);
+    }
+    // A node moved to the first level keeps its branch color only if it had one set
+    sel = id; commit(); render();
+  }
+
+  // ---------- editing ----------
+  function startEdit(id, selectAll) {
+    const n = get(id); if (!n) return;
+    editing = id; editOld = n.text;
+    ed.value = n.text; ed.hidden = false;
+    placeEditor();
+    ed.focus({ preventScroll: true });
+    if (selectAll) ed.select(); else ed.setSelectionRange(ed.value.length, ed.value.length);
+  }
+  function placeEditor() {
+    const m = L.get(editing); if (!m) return;
+    const k = view.k, w = Math.max(m.w, 160);
+    ed.style.left = `${view.x + (m.cx - w / 2) * k}px`;
+    ed.style.top = `${view.y + (m.cy - m.h / 2) * k - 2}px`;
+    ed.style.width = `${w * k}px`;
+    ed.style.fontSize = `${Math.max(13, m.st.size * k)}px`;
+    ed.style.fontWeight = m.st.weight;
+    ed.style.minHeight = `${m.h * k}px`;
+    ed.style.height = 'auto';
+    ed.style.height = `${ed.scrollHeight + 4}px`;
+  }
+  function commitEdit(keep) {
+    if (!editing) return;
+    const id = editing; editing = null;
+    const n = get(id);
+    ed.hidden = true; ed.blur();
+    if (n) {
+      const v = keep ? ed.value.replace(/\s+$/, '') : editOld;
+      n.text = v.trim() ? v : (editOld || 'トピック');
+      commit();
+    }
+    render();
+  }
+  ed.addEventListener('input', placeEditor);
+  ed.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitEdit(true); }
+    else if (e.key === 'Tab') { e.preventDefault(); commitEdit(true); addChild(); }
+    else if (e.key === 'Escape') { e.preventDefault(); commitEdit(false); }
+    e.stopPropagation();
+  });
+  ed.addEventListener('blur', () => { if (editing) commitEdit(true); });
+
+  // ---------- pointer: tap, double tap, drag, pan, pinch ----------
+  const ptrs = new Map();
+  let gst = null, lastTap = { id: null, t: 0 };
+  const local = (cx, cy) => { const r = svg.getBoundingClientRect(); return { x: cx - r.left, y: cy - r.top }; };
+  const toWorld = (p) => ({ x: (p.x - view.x) / view.k, y: (p.y - view.y) / view.k });
+
+  function subtreeIds(n, set = new Set()) { set.add(n.id); n.children.forEach((c) => subtreeIds(c, set)); return set; }
+
+  function clearDrag() {
+    fx.innerHTML = '';
+    world.querySelectorAll('.drop,.dragging').forEach((el) => el.classList.remove('drop', 'dragging'));
+  }
+
+  function hitTest(wp, exclude) {
+    for (const [id, m] of L) {
+      if (exclude.has(id)) continue;
+      const x0 = m.cx - m.w / 2 - 6, x1 = m.cx + m.w / 2 + 6, y0 = m.cy - m.h / 2 - 8, y1 = m.cy + m.h / 2 + 8;
+      if (wp.x < x0 || wp.x > x1 || wp.y < y0 || wp.y > y1) continue;
+      const rel = (wp.y - y0) / (y1 - y0);
+      const isRoot = id === doc.root.id;
+      return { id, mode: isRoot ? 'child' : rel < 0.28 ? 'before' : rel > 0.72 ? 'after' : 'child' };
+    }
+    return null;
+  }
+
+  function showDrop(t) {
+    world.querySelectorAll('.drop').forEach((el) => el.classList.remove('drop'));
+    fx.querySelector('.ind')?.remove();
+    if (!t) return;
+    const m = L.get(t.id);
+    if (t.mode === 'child') {
+      world.querySelector(`[data-id="${t.id}"]`)?.classList.add('drop');
+    } else {
+      const y = t.mode === 'before' ? m.cy - m.h / 2 - 7 : m.cy + m.h / 2 + 7;
+      fx.insertAdjacentHTML('beforeend', `<line class="ind" x1="${m.cx - m.w / 2}" x2="${m.cx + m.w / 2}" y1="${y}" y2="${y}" style="stroke:var(--accent);stroke-width:3;stroke-linecap:round"/>`);
+    }
+  }
+
+  svg.addEventListener('pointerdown', (e) => {
+    if (editing) commitEdit(true);
+    closeColor();
+    try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+    ptrs.set(e.pointerId, local(e.clientX, e.clientY));
+    if (ptrs.size === 2) {
+      clearDrag();
+      const [a, b] = [...ptrs.values()];
+      gst = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, k0: view.k, vx: view.x, vy: view.y };
+      return;
+    }
+    if (ptrs.size > 2) return;
+    const p = ptrs.get(e.pointerId);
+    const tog = e.target.closest('[data-toggle]'), nd = e.target.closest('[data-id]');
+    if (tog) gst = { type: 'toggle', id: tog.dataset.toggle };
+    else if (nd) gst = { type: 'node', id: nd.dataset.id, sx: p.x, sy: p.y, vx: view.x, vy: view.y, drag: false };
+    else gst = { type: 'pan', sx: p.x, sy: p.y, vx: view.x, vy: view.y, moved: false };
+  });
+
+  svg.addEventListener('pointermove', (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    const p = local(e.clientX, e.clientY);
+    ptrs.set(e.pointerId, p);
+    if (!gst) return;
+    if (gst.type === 'pinch' && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const k = Math.max(0.2, Math.min(3, gst.k0 * d / gst.d0));
+      const wx = (gst.mx - gst.vx) / gst.k0, wy = (gst.my - gst.vy) / gst.k0;
+      view.k = k; view.x = mx - wx * k; view.y = my - wy * k;
+      applyView(); return;
+    }
+    if (gst.type === 'pan') {
+      const dx = p.x - gst.sx, dy = p.y - gst.sy;
+      if (Math.hypot(dx, dy) > 4) { gst.moved = true; svg.classList.add('panning'); }
+      view.x = gst.vx + dx; view.y = gst.vy + dy; applyView(); return;
+    }
+    if (gst.type === 'node') {
+      const dx = p.x - gst.sx, dy = p.y - gst.sy;
+      if (!gst.drag && Math.hypot(dx, dy) > 7) {
+        if (gst.id === doc.root.id) { gst = { type: 'pan', sx: gst.sx, sy: gst.sy, vx: view.x, vy: view.y, moved: true }; return; }
+        gst.drag = true;
+        gst.exclude = subtreeIds(get(gst.id));
+        const el = world.querySelector(`[data-id="${gst.id}"]`);
+        if (el) {
+          const ghost = el.cloneNode(true); ghost.classList.add('ghost'); ghost.removeAttribute('data-id');
+          ghost.querySelector('.ring')?.remove();
+          fx.appendChild(ghost); gst.ghost = ghost; el.classList.add('dragging');
+        }
+      }
+      if (gst.drag) {
+        gst.ghost?.setAttribute('transform', `translate(${dx / view.k} ${dy / view.k})`);
+        gst.target = hitTest(toWorld(p), gst.exclude);
+        showDrop(gst.target);
+      }
+    }
+  });
+
+  function endPointer(e, cancelled) {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    svg.classList.remove('panning');
+    const g = gst;
+    if (!g) return;
+    if (g.type === 'pinch') { if (ptrs.size < 2) gst = null; return; }
+    gst = null;
+    if (cancelled) { clearDrag(); return; }
+    if (g.type === 'toggle') { toggle(g.id); return; }
+    if (g.type === 'pan') { if (!g.moved && sel) { sel = null; render(); } return; }
+    if (g.type === 'node') {
+      if (g.drag) {
+        const t = g.target; clearDrag();
+        if (t) moveNode(g.id, t.id, t.mode);
+        return;
+      }
+      const now = Date.now();
+      if (lastTap.id === g.id && now - lastTap.t < 380) { lastTap = { id: null, t: 0 }; sel = g.id; render(); startEdit(g.id, false); }
+      else { lastTap = { id: g.id, t: now }; select(g.id); }
+    }
+  }
+  svg.addEventListener('pointerup', (e) => endPointer(e, false));
+  svg.addEventListener('pointercancel', (e) => endPointer(e, true));
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const p = local(e.clientX, e.clientY);
+    const speed = e.ctrlKey ? 0.01 : 0.0016;
+    zoomAt(p.x, p.y, Math.exp(-e.deltaY * speed));
+  }, { passive: false });
+  svg.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // ---------- keyboard ----------
+  function nav(dir) {
+    const cur = L.get(sel) ? sel : doc.root.id;
+    if (!L.get(sel)) { select(cur); return; }
+    const c = L.get(cur);
+    let best = null, bestScore = Infinity;
+    for (const [id, m] of L) {
+      if (id === cur) continue;
+      const dx = m.cx - c.cx, dy = m.cy - c.cy;
+      let prim, sec;
+      if (dir === 'ArrowRight') { prim = dx; sec = dy; }
+      else if (dir === 'ArrowLeft') { prim = -dx; sec = dy; }
+      else if (dir === 'ArrowDown') { prim = dy; sec = dx; }
+      else { prim = -dy; sec = dx; }
+      if (prim <= 1) continue;
+      const score = prim + Math.abs(sec) * 2.2;
+      if (score < bestScore) { bestScore = score; best = id; }
+    }
+    if (best) select(best);
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (editing || !$('#sheetBack').hidden) return;
+    if (e.target.closest && e.target.closest('textarea,input')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if (mod) return;
+    switch (e.key) {
+      case 'Tab': e.preventDefault(); addChild(); break;
+      case 'Insert': e.preventDefault(); addChild(); break;
+      case 'Enter': e.preventDefault(); sel ? addSibling() : select(doc.root.id); break;
+      case 'F2': e.preventDefault(); if (sel) startEdit(sel, false); break;
+      case ' ': e.preventDefault(); if (sel) toggle(sel); break;
+      case 'Delete': case 'Backspace': e.preventDefault(); removeSel(); break;
+      case 'Escape': sel = null; closeColor(); render(); break;
+      case 'ArrowUp': case 'ArrowDown': case 'ArrowLeft': case 'ArrowRight': e.preventDefault(); nav(e.key); break;
+    }
+  });
+
+  // ---------- toolbar ----------
+  const undo = () => { if (hIdx > 0) restore(hIdx - 1); };
+  const redo = () => { if (hIdx < hist.length - 1) restore(hIdx + 1); };
+  $('#tChild').onclick = addChild;
+  $('#tSib').onclick = addSibling;
+  $('#tEdit').onclick = () => sel && startEdit(sel, false);
+  $('#tDel').onclick = removeSel;
+  $('#tFold').onclick = () => sel && toggle(sel);
+  $('#tUndo').onclick = undo;
+  $('#tRedo').onclick = redo;
+  $('#tFit').onclick = fit;
+  // keep focus (and the mobile keyboard) behaviour predictable: toolbar taps should not steal selection
+  $('#tray').addEventListener('pointerdown', (e) => { if (e.target.closest('#tChild,#tSib,#tEdit')) return; if (editing) commitEdit(true); });
+
+  function updateTools() {
+    const info = idx.get(sel);
+    const isNode = !!info, isChild = !!(info && info.p);
+    $('#tSib').disabled = !isNode;
+    $('#tEdit').disabled = !isNode;
+    $('#tDel').disabled = !isChild;
+    $('#tColor').disabled = !isChild;
+    $('#tFold').disabled = !(isChild && info.n.children.length);
+    $('#tFoldLbl').textContent = info && info.n.collapsed ? 'ひらく' : 'たたむ';
+    $('#tUndo').disabled = hIdx <= 0;
+    $('#tRedo').disabled = hIdx >= hist.length - 1;
+    const m = L.get(sel);
+    $('#tColorSw').style.background = m && m.color ? m.color : 'var(--line)';
+  }
+
+  const pop = $('#colorPop');
+  function closeColor() { pop.hidden = true; }
+  $('#tColor').onclick = () => {
+    if (!pop.hidden) return closeColor();
+    const n = get(sel); if (!n) return;
+    pop.innerHTML = `<button class="swatch auto${n.color ? '' : ' on'}" data-c="" title="自動（枝の色に合わせる）" aria-label="自動"></button>` +
+      PALETTE.map((c) => `<button class="swatch${n.color === c ? ' on' : ''}" data-c="${c}" style="background:${c}" aria-label="色 ${c}"></button>`).join('');
+    pop.hidden = false;
+  };
+  pop.addEventListener('click', (e) => {
+    const b = e.target.closest('.swatch'); if (!b) return;
+    setColor(b.dataset.c || null); closeColor();
+  });
+
+  // ---------- menu sheet ----------
+  const back = $('#sheetBack');
+  const openSheet = () => { if (editing) commitEdit(true); closeColor(); back.hidden = false; $('#newConfirm').hidden = true; $('#newRow').hidden = false; $('#copyMsg').textContent = ''; $('#importMsg').textContent = ''; };
+  const closeSheet = () => { back.hidden = true; };
+  $('#menuBtn').onclick = openSheet;
+  $('#sheetClose').onclick = closeSheet;
+  back.addEventListener('click', (e) => { if (e.target === back) closeSheet(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !back.hidden) closeSheet(); });
+
+  function outline(n, d = 0) { return '  '.repeat(d) + '- ' + n.text.replace(/\n/g, ' ') + '\n' + n.children.map((c) => outline(c, d + 1)).join(''); }
+  function copyText(text, label) {
+    const box = $('#exportBox'), msg = $('#copyMsg');
+    box.value = text;
+    const fallback = () => { box.hidden = false; box.focus(); box.select(); msg.textContent = '下の枠を全選択してコピーしてください'; };
+    try {
+      navigator.clipboard.writeText(text).then(() => { msg.textContent = `${label}をコピーしました`; box.hidden = true; }, fallback);
+    } catch (_) { fallback(); }
+  }
+  $('#copyJson').onclick = () => copyText(JSON.stringify(doc), 'データ');
+  $('#copyOutline').onclick = () => copyText(outline(doc.root), '箇条書き');
+
+  function importText(text) {
+    const msg = $('#importMsg');
+    try {
+      const d = JSON.parse(text);
+      if (!valid(d)) throw new Error('shape');
+      normalize(d.root); d.v = 1;
+      doc = d; sel = null; commit(); render(); fit();
+      msg.className = 'msg'; msg.textContent = '読み込みました';
+      setTimeout(closeSheet, 500);
+    } catch (_) {
+      msg.className = 'msg err'; msg.textContent = 'えだノートのデータとして読めませんでした。コピーした文字をすべて貼り付けてください。';
+    }
+  }
+  $('#doImport').onclick = () => importText($('#importBox').value.trim());
+  $('#importFile').addEventListener('change', (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    const r = new FileReader();
+    r.onload = () => { $('#importBox').value = r.result; importText(String(r.result)); };
+    r.readAsText(file); e.target.value = '';
+  });
+
+  let pendingNew = null;
+  const askNew = (fn) => { pendingNew = fn; $('#newRow').hidden = true; $('#newConfirm').hidden = false; };
+  $('#newMap').onclick = () => askNew(blank);
+  $('#sampleMap').onclick = () => askNew(sample);
+  $('#newNo').onclick = () => { $('#newRow').hidden = false; $('#newConfirm').hidden = true; };
+  $('#newYes').onclick = () => {
+    doc = pendingNew(); sel = doc.root.id; commit(); render(); fit(); closeSheet();
+  };
+
+  // ---------- boot ----------
+  doc = load();
+  commit();
+  render();
+  fit();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { render(); fit(); });
+  let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!editing) fit(); }, 150); });
+})();
+</script>
+
+<script>
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>

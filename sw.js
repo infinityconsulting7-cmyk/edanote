@@ -1,6 +1,6 @@
 // えだノート service worker: app shell cache-first, Google Fonts stale-while-revalidate.
 // アプリを更新したら VERSION を上げること（古いキャッシュが消える）。
-const VERSION = 'v4';
+const VERSION = 'v5';
 const SHELL = `edanote-shell-${VERSION}`;
 const FONTS = 'edanote-fonts';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];

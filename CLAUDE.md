@@ -21,6 +21,13 @@ PC と Android のブラウザで使う個人用マインドマップ。GitHub P
   - `edanote.v1` — 旧形式（単一マップ）。初回起動時に v2 へ自動で引き継ぎ、元データは消さずに残す
   - 形式を変えるときはバージョンを上げ、古い形式を読み込める変換処理を必ず入れる（利用者のマップを壊さない）
   - 書き出し形式: 1 件は `{ v: 1, root }`、すべては `{ v: 2, maps: [{ root }] }`。読み込みはどちらも新しいマップとして追加
+- Google ドライブ同期（任意）
+  - Google Identity Services のトークン方式（ブラウザだけで完結、サーバーなし）。スコープは `drive.appdata`（アプリ専用の非表示フォルダ）
+  - `index.html` の `GOOGLE_CLIENT_ID` に OAuth クライアント ID を設定（公開してよい値。承認済み JavaScript 生成元で制限）
+  - ドライブ上は 1 ファイル `edanote-sync.json`: `{ v: 1, maps: { <id>: { updated, doc } | { updated, deleted: true } } }`
+  - マップ単位でマージ：新しい方を採用。前回同期後に両方の端末で変更されていたら、両方残す（片方を「（別の端末の版）」として追加）
+  - ローカル: `edanote.sync`（接続設定）、`edanote.token`（アクセストークン、約 1 時間で失効）、一覧の `deleted`（削除の記録）、各エントリの `synced`
+  - テストはドライブ API と GIS を Playwright の route でモックして 2 端末を再現する
 - 色はすべて `:root` の CSS 変数（トークン）経由。ライト/ダーク両方で確認する
 - タッチ（Android）とマウス・キーボード（PC）の両方で操作できること
 - UI の文言は日本語
@@ -30,5 +37,4 @@ PC と Android のブラウザで使う個人用マインドマップ。GitHub P
 - Playwright で PC 幅（1280px）とスマホ幅（390px）を開き、コンソールエラーがないこと
 
 ## 今後の候補
-- Google ドライブ同期
 - 画像 / テキスト書き出し

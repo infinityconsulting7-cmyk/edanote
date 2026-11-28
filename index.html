@@ -84,6 +84,14 @@ header {
 .status { font-size: 12px; color: var(--muted); white-space: nowrap; display: flex; align-items: center; gap: 6px; }
 .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #2FA36B; }
 .status.err::before { background: var(--danger); }
+.status { border: 0; background: transparent; padding: 6px 4px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12px; }
+.status:hover { background: var(--bg); }
+.status.warn { color: var(--fg); }
+.status.warn::before { background: #E09A1A; }
+.status.busy::before { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.sync-state { font-size: 13px; font-weight: 700; margin: 0 0 6px; }
+.sync-state.err { color: var(--danger); }
 .iconbtn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; height: 36px; padding: 0 12px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .iconbtn svg { width: 18px; height: 18px; }
 
@@ -188,7 +196,7 @@ header {
     <span id="mapname"></span>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
   </button>
-  <div class="status" id="status">この端末に保存</div>
+  <button class="status" id="status" title="保存と同期の状態">この端末に保存</button>
   <button class="iconbtn" id="menuBtn" aria-label="メニュー">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     <span>メニュー</span>
@@ -263,6 +271,17 @@ header {
       <button class="btn" id="sheetClose">閉じる</button>
     </div>
 
+    <section id="syncSec">
+      <h3>Google ドライブ同期</h3>
+      <p>マップをあなたの Google ドライブ（このアプリ専用の非表示の場所）に保存し、PC とスマホで同じマップを使えます。ログインは 1 時間ほどで切れるため、そのときは「再接続」を押してください。</p>
+      <p class="sync-state" id="syncState"></p>
+      <div class="row">
+        <button class="btn primary" id="syncConnect">Google ドライブに接続</button>
+        <button class="btn primary" id="syncNow" hidden>今すぐ同期</button>
+        <button class="btn" id="syncOff" hidden>接続を解除</button>
+      </div>
+    </section>
+
     <section>
       <h3>書き出し</h3>
       <p>マップはこのブラウザにだけ保存されます。PC とスマホの間で移すときは、ここでデータをコピーし、もう一方の端末の「読み込み」に貼り付けてください。</p>
@@ -336,7 +355,7 @@ header {
   const GAP_H = 46, GAP_V = 12, GAP_V_ROOT = 22;
 
   let doc, sel = null, editing = null, editOld = '';
-  let maps = { v: 2, current: null, list: [] };
+  let maps = { v: 2, current: null, list: [], deleted: {} };
   let view = { x: 0, y: 0, k: 1 };
   const idx = new Map();      // id -> {n, p, d}
   const L = new Map();        // id -> layout box
@@ -393,13 +412,8 @@ header {
   const statusEl = $('#status');
   const sget = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const sdel = (k) => { try { localStorage.removeItem(k); } catch (e) {} };
-  function setStatus(ok) {
-    if (ok) { statusEl.textContent = 'この端末に保存済み'; statusEl.classList.remove('err'); statusEl.title = ''; }
-    else {
-      statusEl.textContent = '保存できません'; statusEl.classList.add('err');
-      statusEl.title = 'ブラウザの保存が無効か、容量がいっぱいです。メニューから書き出してください。';
-    }
-  }
+  let saveOk = true;
+  function setStatus(ok) { saveOk = ok; renderStatus(); }
   const metaOf = (d) => ({
     title: (d.root.text.split('\n')[0].trim() || '無題').slice(0, 80),
     count: count(d.root) + 1 + (d.floats || []).reduce((s, fl) => s + 1 + count(fl), 0),
@@ -423,6 +437,7 @@ header {
       const m = maps.list.find((x) => x.id === maps.current);
       if (m) Object.assign(m, metaOf(doc), { updated: Date.now() });
       setStatus(saveIndex());
+      scheduleSync(3000);
     } catch (e) { setStatus(false); }
   }
   // Load the map index; migrate a v1 single map into the first v2 map.
@@ -430,7 +445,7 @@ header {
     try {
       const ix = JSON.parse(sget(IDX_KEY));
       if (ix && Array.isArray(ix.list)) {
-        maps = { v: 2, current: ix.current, list: ix.list.filter((m) => m && m.id && sget(MAP_PREFIX + m.id)) };
+        maps = { v: 2, current: ix.current, list: ix.list.filter((m) => m && m.id && sget(MAP_PREFIX + m.id)), deleted: ix.deleted || {} };
       }
     } catch (e) {}
     if (maps.list.length) return;
@@ -443,7 +458,7 @@ header {
     const id = uid();
     const entry = Object.assign({ id, updated: Date.now() }, metaOf(d));
     maps.list.push(entry);
-    try { writeMap(id, d); setStatus(saveIndex()); } catch (e) { setStatus(false); }
+    try { writeMap(id, d); setStatus(saveIndex()); scheduleSync(3000); } catch (e) { setStatus(false); }
     if (open) openMap(id, d); else if (!maps.current) maps.current = id;
     return id;
   }
@@ -1105,7 +1120,7 @@ header {
 
   // ---------- menu sheet ----------
   const back = $('#sheetBack');
-  const openSheet = () => { if (editing) commitEdit(true); closeColor(); back.hidden = false; $('#copyMsg').textContent = ''; $('#importMsg').textContent = ''; $('#exportBox').hidden = true; };
+  const openSheet = () => { if (editing) commitEdit(true); closeColor(); back.hidden = false; renderSyncUI(); loadGis().catch(() => {}); $('#copyMsg').textContent = ''; $('#importMsg').textContent = ''; $('#exportBox').hidden = true; };
   const closeSheet = () => { back.hidden = true; };
   $('#menuBtn').onclick = openSheet;
   $('#sheetClose').onclick = closeSheet;
@@ -1190,6 +1205,8 @@ header {
   function closeMaps() { mapsBack.hidden = true; }
   function deleteMap(id) {
     sdel(MAP_PREFIX + id);
+    maps.deleted[id] = Date.now();  // remembered so the deletion also reaches Google Drive
+    scheduleSync(1500);
     maps.list = maps.list.filter((m) => m.id !== id);
     saveIndex();
     if (id === maps.current) {
@@ -1224,6 +1241,238 @@ header {
     renderMaps();
   });
 
+  // ---------- Google Drive sync ----------
+  // All maps are kept in one file in the app's hidden Drive folder (appDataFolder):
+  //   { v: 1, maps: { <id>: { updated, doc } | { updated, deleted: true } } }
+  // Merge is per map: the newer copy wins; if a map changed on both devices since the last sync, both copies are kept.
+  const GOOGLE_CLIENT_ID = '';  // OAuth クライアント ID（Google Cloud で発行。公開して問題ない値）
+  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+  const DRIVE_FILE = 'edanote-sync.json';
+  const SYNC_KEY = 'edanote.sync', TOKEN_KEY = 'edanote.token';
+  const loadJSON = (k) => { try { return JSON.parse(sget(k)); } catch (e) { return null; } };
+  const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  let syncCfg = loadJSON(SYNC_KEY) || { enabled: false, fileId: null, lastSync: 0 };
+  let token = loadJSON(TOKEN_KEY);
+  let syncState = syncCfg.enabled ? 'idle' : 'off', syncNote = '';
+  let syncing = false, syncAgain = false, syncTimer = null, inMerge = false;
+  let tokenClient = null, gisLoading = null;
+  const tokenOk = () => !!(token && token.exp > Date.now());
+
+  function renderStatus() {
+    const st = statusEl;
+    st.classList.remove('err', 'warn', 'busy');
+    let text = 'この端末に保存済み', tip = '';
+    if (!saveOk) { text = '保存できません'; st.classList.add('err'); tip = 'ブラウザの保存が無効か、容量がいっぱいです。メニューから書き出してください。'; }
+    else if (syncCfg.enabled) {
+      if (syncState === 'syncing') { text = '同期中…'; st.classList.add('busy'); }
+      else if (syncState === 'reauth') { text = 'ドライブに再接続'; st.classList.add('warn'); tip = 'タップするとログインして同期します'; }
+      else if (syncState === 'offline') { text = 'オフライン'; st.classList.add('warn'); tip = 'ネットにつながると同期します'; }
+      else if (syncState === 'error') { text = '同期エラー'; st.classList.add('err'); tip = syncNote; }
+      else if (syncState === 'pending') { text = '同期待ち'; st.classList.add('busy'); }
+      else text = 'ドライブと同期済み';
+    }
+    st.textContent = text; st.title = tip;
+    if (!back.hidden) renderSyncUI();
+  }
+  function setSync(state, note = '') { syncState = state; syncNote = note; renderStatus(); }
+
+  function renderSyncUI() {
+    const on = syncCfg.enabled, el = $('#syncState');
+    $('#syncConnect').hidden = on && syncState !== 'reauth';
+    $('#syncConnect').textContent = on ? 'ドライブに再接続' : 'Google ドライブに接続';
+    $('#syncConnect').disabled = !GOOGLE_CLIENT_ID;
+    $('#syncNow').hidden = !on || syncState === 'reauth';
+    $('#syncNow').disabled = syncing;
+    $('#syncOff').hidden = !on;
+    el.classList.toggle('err', syncState === 'error');
+    if (!GOOGLE_CLIENT_ID) el.textContent = '準備中：Google Cloud のクライアント ID がまだ設定されていません。';
+    else if (!on) el.textContent = '未接続（マップはこの端末だけに保存されています）';
+    else if (syncState === 'syncing') el.textContent = '同期しています…';
+    else if (syncState === 'reauth') el.textContent = 'ログインの有効期限が切れました。「ドライブに再接続」を押してください。';
+    else if (syncState === 'offline') el.textContent = 'オフラインです。ネットにつながると自動で同期します。';
+    else if (syncState === 'error') el.textContent = `同期できませんでした：${syncNote}`;
+    else el.textContent = syncCfg.lastSync ? `接続中・最後の同期 ${when(syncCfg.lastSync)}` : '接続中';
+  }
+
+  function loadGis() {
+    if (!GOOGLE_CLIENT_ID) return Promise.reject(new Error('no client id'));
+    if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+    if (gisLoading) return gisLoading;
+    gisLoading = new Promise((res, rej) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+      sc.onload = res; sc.onerror = () => { gisLoading = null; rej(new Error('gis')); };
+      document.head.appendChild(sc);
+    });
+    return gisLoading;
+  }
+  function getTokenClient() {
+    if (tokenClient) return tokenClient;
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: DRIVE_SCOPE,
+      callback: (resp) => {
+        if (resp.error || !resp.access_token) { setSync(syncCfg.enabled ? 'reauth' : 'off'); return; }
+        token = { v: resp.access_token, exp: Date.now() + (Number(resp.expires_in || 3600) - 60) * 1000 };
+        saveJSON(TOKEN_KEY, token);
+        if (!syncCfg.enabled) { syncCfg.enabled = true; saveJSON(SYNC_KEY, syncCfg); }
+        runSync();
+      },
+      error_callback: () => { setSync(syncCfg.enabled ? 'reauth' : 'off'); renderSyncUI(); },
+    });
+    return tokenClient;
+  }
+  // Must run inside a tap/click: Google opens its sign-in window from here.
+  function connect() {
+    if (!GOOGLE_CLIENT_ID) return;
+    if (!(window.google && google.accounts && google.accounts.oauth2)) {
+      $('#syncState').textContent = '読み込み中です。数秒後にもう一度押してください。';
+      loadGis().then(renderSyncUI, () => setSync('error', 'Google のログイン画面を読み込めませんでした（ネット接続を確認してください）'));
+      return;
+    }
+    getTokenClient().requestAccessToken({ prompt: syncCfg.enabled ? '' : 'consent' });
+  }
+  function disconnect() {
+    try { if (token && window.google) google.accounts.oauth2.revoke(token.v, () => {}); } catch (e) {}
+    token = null; sdel(TOKEN_KEY);
+    syncCfg = { enabled: false, fileId: null, lastSync: 0 }; saveJSON(SYNC_KEY, syncCfg);
+    maps.list.forEach((m) => delete m.synced); saveIndex();
+    setSync('off'); renderSyncUI();
+  }
+
+  async function api(path, opts = {}) {
+    const res = await fetch('https://www.googleapis.com/' + path, Object.assign({}, opts, {
+      headers: Object.assign({ Authorization: `Bearer ${token.v}` }, opts.headers || {}),
+    }));
+    if (res.status === 401) { token = null; sdel(TOKEN_KEY); const e = new Error('auth'); e.auth = true; throw e; }
+    if (res.status === 404) { const e = new Error('notfound'); e.notFound = true; throw e; }
+    if (!res.ok) throw new Error(`Google ドライブの応答 ${res.status}`);
+    const t = await res.text();
+    return t ? JSON.parse(t) : {};
+  }
+  async function findFile() {
+    const q = encodeURIComponent(`name='${DRIVE_FILE}'`);
+    const r = await api(`drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)&pageSize=10`);
+    return (r.files && r.files[0] && r.files[0].id) || null;
+  }
+  async function upload(fileId, body) {
+    if (fileId) {
+      await api(`upload/drive/v3/files/${fileId}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+      return fileId;
+    }
+    const b = 'edanote' + uid();
+    const meta = { name: DRIVE_FILE, parents: ['appDataFolder'], mimeType: 'application/json' };
+    const multipart = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
+    const r = await api('upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body: multipart });
+    return r.id;
+  }
+
+  function merge(remote) {
+    const R = remote.maps;
+    let pushed = false, curChanged = false;
+    const entry = (id) => maps.list.find((m) => m.id === id);
+    const push = (l) => {
+      const d = l.id === maps.current ? doc : readMap(l.id);
+      if (!d) return;
+      R[l.id] = { updated: l.updated, doc: d }; l.synced = l.updated; pushed = true;
+    };
+    const pull = (id, r) => {
+      const d = normDoc(JSON.parse(JSON.stringify(r.doc)));
+      writeMap(id, d);
+      let l = entry(id);
+      if (!l) { l = { id }; maps.list.push(l); }
+      Object.assign(l, metaOf(d), { updated: r.updated, synced: r.updated });
+      if (id === maps.current) curChanged = true;
+    };
+    const ids = new Set([...Object.keys(R), ...maps.list.map((m) => m.id), ...Object.keys(maps.deleted)]);
+    for (const id of ids) {
+      const r = R[id], l = entry(id), gone = maps.deleted[id];
+      if (!l) {
+        if (gone) {
+          if (r && !r.deleted && r.updated > gone && valid(r.doc)) pull(id, r);      // edited elsewhere after the delete: keep it
+          else if (!r || !r.deleted) { R[id] = { updated: gone, deleted: true }; pushed = true; }
+        } else if (r && !r.deleted && valid(r.doc)) pull(id, r);                      // new map from the other device
+        continue;
+      }
+      if (!r) { push(l); continue; }
+      if (r.deleted) {                                                               // deleted on the other device
+        if (l.updated > r.updated) push(l);
+        else { sdel(MAP_PREFIX + id); maps.list = maps.list.filter((m) => m.id !== id); if (id === maps.current) curChanged = true; }
+        continue;
+      }
+      const base = l.synced || 0, lc = l.updated > base, rc = r.updated > base;
+      if (lc && rc && l.updated !== r.updated && valid(r.doc)) {
+        // changed on both devices since the last sync: keep this device's version, add the other as a copy
+        const copy = normDoc(JSON.parse(JSON.stringify(r.doc)));
+        copy.root.text = `${copy.root.text}（別の端末の版）`;
+        const nid = addMap(copy, false);
+        push(entry(nid)); push(l);
+      } else if (rc && valid(r.doc)) pull(id, r);
+      else if (lc) push(l);
+      else l.synced = l.updated;
+    }
+    return { pushed, curChanged };
+  }
+
+  function scheduleSync(ms) {
+    if (!syncCfg.enabled || inMerge) return;
+    if (syncState === 'idle' || syncState === 'pending') setSync('pending');
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(runSync, ms);
+  }
+  async function runSync() {
+    if (!syncCfg.enabled) return;
+    if (syncing) { syncAgain = true; return; }
+    if (!navigator.onLine) { setSync('offline'); return; }
+    if (!tokenOk()) { setSync('reauth'); return; }
+    if (editing) { scheduleSync(2000); return; }   // never pull while the user is typing
+    syncing = true; setSync('syncing');
+    try {
+      let fileId = syncCfg.fileId || await findFile();
+      let remote = null;
+      if (fileId) {
+        try { remote = await api(`drive/v3/files/${fileId}?alt=media`); }
+        catch (e) { if (!e.notFound) throw e; fileId = await findFile(); remote = fileId ? await api(`drive/v3/files/${fileId}?alt=media`) : null; }
+      }
+      if (!remote || typeof remote.maps !== 'object' || !remote.maps) remote = { v: 1, maps: {} };
+      if (editing) { syncing = false; scheduleSync(2000); return; }
+      inMerge = true;
+      let res;
+      try { res = merge(remote); } finally { inMerge = false; }
+      if (res.pushed || !fileId) fileId = await upload(fileId, JSON.stringify(remote));
+      maps.deleted = {};
+      syncCfg.fileId = fileId; syncCfg.lastSync = Date.now(); saveJSON(SYNC_KEY, syncCfg);
+      saveIndex();
+      if (!maps.list.some((m) => m.id === maps.current)) {
+        const next = maps.list.slice().sort((a, b) => b.updated - a.updated)[0];
+        if (next) openMap(next.id); else addMap(blank());
+      } else if (res.curChanged) {
+        const d = readMap(maps.current);
+        if (d) { doc = d; if (sel && !idx.has(sel)) sel = null; hist = []; hIdx = -1; pushHist(); render(); if (sel && !idx.has(sel)) sel = null; }
+      }
+      if (!mapsBack.hidden) renderMaps();
+      setSync('idle');
+    } catch (e) {
+      if (e.auth) setSync('reauth');
+      else if (!navigator.onLine) setSync('offline');
+      else setSync('error', e.message === 'Failed to fetch' ? 'Google ドライブにつながりませんでした' : e.message);
+    } finally {
+      syncing = false;
+      if (syncAgain) { syncAgain = false; runSync(); }
+    }
+  }
+
+  statusEl.addEventListener('click', () => {
+    if (syncCfg.enabled && syncState === 'reauth') connect();
+    else { openSheet(); $('#syncSec').scrollIntoView({ block: 'nearest' }); }
+  });
+  $('#syncConnect').onclick = connect;
+  $('#syncNow').onclick = () => runSync();
+  $('#syncOff').onclick = disconnect;
+  window.addEventListener('online', () => runSync());
+  window.addEventListener('offline', () => { if (syncCfg.enabled) setSync('offline'); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') runSync(); });
+
   // ---------- boot ----------
   loadIndex();
   if (!openMap(maps.current)) {
@@ -1231,6 +1480,8 @@ header {
     if (!next || !openMap(next.id)) addMap(sample());
   }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { render(); fit(); });
+  renderStatus();
+  if (syncCfg.enabled) { loadGis().catch(() => {}); runSync(); }
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!editing) fit(); }, 150); });
 })();
 </script>
